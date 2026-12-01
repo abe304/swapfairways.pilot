@@ -9,6 +9,7 @@ import { sendEmail, nuevaSolicitudEmailHtml } from "@/lib/email";
 import { insertOffers, parseCostos, totalCostos } from "@/lib/offers";
 import { enviarCreditosActivados } from "@/lib/correos/enviar";
 import { getSiteUrl } from "@/lib/site";
+import { sinCorreos } from "@/lib/correos/excluidos";
 import { invitadoPagaGreenFee, type ClubAcceso, type GreenFeePaga } from "@/lib/niveles";
 
 // Fecha de hoy en hora del centro de México (UTC-6, sin horario de verano):
@@ -201,6 +202,7 @@ async function notificarAnfitrion(offerId: string, guestNombre: string) {
 
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
+  if (sinCorreos(offer.host_id)) return;
   const { data: authUser } = await admin.auth.admin.getUserById(offer.host_id);
   const hostEmail = authUser?.user?.email;
   if (!hostEmail) return;

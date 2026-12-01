@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { formatFecha, formatHora } from "@/lib/utils";
 import { sendEmail, solicitudAprobadaEmailHtml, googleCalendarLink } from "@/lib/email";
+import { sinCorreos } from "@/lib/correos/excluidos";
 
 async function callRpc(fn: "approve_request" | "reject_request" | "mark_request_played", requestId: string) {
   const supabase = await createClient();
@@ -73,6 +74,7 @@ async function notificarSolicitudAprobada(requestId: string) {
 
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
+  if (sinCorreos(request.guest_id)) return;
   const { data: authUser } = await admin.auth.admin.getUserById(request.guest_id);
   const guestEmail = authUser?.user?.email;
   if (!guestEmail) return;

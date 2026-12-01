@@ -31,6 +31,7 @@ import {
   s3PrimeraSalida,
   type Correo,
 } from "./plantillas";
+import { sinCorreos } from "./excluidos";
 
 const REMITENTE = "Abraham de SwapFairways";
 export type { Db as DbCorreos };
@@ -98,6 +99,7 @@ async function liberar(cliente: Db, userId: string, tipo: TipoCorreo, referencia
 
 export type ResultadoEnvio = "enviado" | "ya_enviado" | "sin_correo" | "fallo";
 
+
 export async function enviarUnaVez(
   cliente: Db,
   args: {
@@ -110,6 +112,7 @@ export async function enviarUnaVez(
   },
 ): Promise<ResultadoEnvio> {
   const referencia = args.referencia ?? "";
+  if (sinCorreos(args.userId)) return "sin_correo";
   if (!(await apartar(cliente, args.userId, args.tipo, referencia))) return "ya_enviado";
 
   const to = args.to ?? (await emailDe(args.userId));
