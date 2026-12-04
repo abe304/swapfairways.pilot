@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/Card";
+import { dbServicio } from "@/lib/equipo/datos";
 
 export default async function AdminPage() {
   await requireAdmin();
@@ -16,6 +17,15 @@ export default async function AdminPage() {
       supabase.from("app_settings").select("value").eq("key", "invite_required").maybeSingle(),
       supabase.from("lista_espera").select("estado"),
     ]);
+  // Rondas: con la service role, porque RLS solo deja ver las propias.
+  const db = await dbServicio();
+  const [{ data: rondas }, { data: solicitudes }] = await Promise.all([
+    db.from("tee_time_offers").select("estado"),
+    db.from("requests").select("estado"),
+  ]);
+  const porResponder = (solicitudes ?? []).filter((s) => s.estado === "pendiente" || s.estado === "contrapropuesta").length;
+  const confirmadas = (solicitudes ?? []).filter((s) => s.estado === "aprobado").length;
+  const jugadas = (solicitudes ?? []).filter((s) => s.estado === "jugado").length;
 
   const clubsConDocs = new Set((docs ?? []).map((d) => d.club_id)).size;
   const clubsConFoto = (clubs ?? []).filter((c) => c.foto_url).length;
@@ -29,6 +39,11 @@ export default async function AdminPage() {
       href: "/admin/equipo",
       titulo: "Tablero del equipo",
       detalle: "KPIs de la app en vivo, semáforo por rol, check-ins, compromisos, pipeline y P&L",
+    },
+    {
+      href: "/admin/rondas",
+      titulo: "Rondas",
+      detalle: `${rondas?.length ?? 0} publicadas · ${porResponder} solicitudes por responder · ${confirmadas} confirmadas · ${jugadas} jugadas · fecha, campo, anfitrión e invitados · descargable a Excel`,
     },
     {
       href: "/admin/clubes",
