@@ -2,7 +2,15 @@
 // supabase/migrations/0001_init.sql, para que el modo demo (sin backend
 // real) tenga exactamente las mismas reglas de negocio.
 import { store, uid, nowIso, applyCreditTx, type MockRow } from "./store";
-import { creditosAnfitrion, creditosOferta, type ClubAcceso, type ClubNivel } from "@/lib/niveles";
+import { creditosRonda, type ClubAcceso, type ClubNivel } from "@/lib/niveles";
+
+const hoyMx = () => new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+function reglasClub(clubId: unknown) {
+  return store.clubs.find((c) => c.id === clubId) as
+    | { costo_creditos?: number; acceso?: ClubAcceso; nivel?: ClubNivel }
+    | undefined;
+}
 
 type RpcResult = { data?: MockRow; error?: string };
 
@@ -14,7 +22,10 @@ function findOffer(id: string) {
   return store.tee_time_offers.find((o) => o.id === id);
 }
 
-export function create_join_request(currentUserId: string, args: { p_offer_id: string }): RpcResult {
+export function create_join_request(
+  currentUserId: string,
+  args: { p_offer_id: string; p_fecha?: string; p_hora?: string },
+): RpcResult {
   const offer = findOffer(args.p_offer_id);
   if (!offer) return { error: "Oferta no encontrada" };
   if (offer.host_id === currentUserId) {
@@ -33,14 +44,20 @@ export function create_join_request(currentUserId: string, args: { p_offer_id: s
     (r) =>
       r.offer_id === args.p_offer_id &&
       r.guest_id === currentUserId &&
-      ["pendiente", "aprobado", "jugado"].includes(r.estado as string),
+      ["pendiente", "contrapropuesta", "aprobado", "jugado"].includes(r.estado as string),
   );
   if (activeExisting) return { error: "Ya tienes una solicitud activa para esta oferta" };
 
-  const club = store.clubs.find((c) => c.id === offer.club_id);
-  const clubReglas = club as { costo_creditos?: number; acceso?: ClubAcceso; nivel?: ClubNivel } | undefined;
-  const costo = creditosOferta(clubReglas);
-  const paraAnfitrion = creditosAnfitrion(clubReglas);
+  // Regla 0028: en ofertas sin fecha y hora fijas, el invitado propone.
+  let fecha = offer.fecha as string | null;
+  let hora = offer.hora as string | null;
+  if (offer.fecha_flexible || !fecha || !hora) {
+    if (!args.p_fecha || !args.p_hora) return { error: "Propón la fecha y la hora en que te gustaría jugar." };
+    if (args.p_fecha < hoyMx()) return { error: "La fecha propuesta ya pasó." };
+    fecha = args.p_fecha;
+    hora = args.p_hora;
+  }
+  const { invitado: costo, anfitrion: paraAnfitrion } = creditosRonda(reglasClub(offer.club_id), fecha, hora);
 
   const profile = store.profiles.find((p) => p.id === currentUserId);
   if (!profile || (profile.creditos_balance as number) < costo) {
@@ -54,6 +71,12 @@ export function create_join_request(currentUserId: string, args: { p_offer_id: s
     estado: "pendiente",
     creditos_cobrados: costo,
     creditos_anfitrion: paraAnfitrion,
+    fecha,
+    hora,
+    opciones: null,
+    cancelado_at: null,
+    cancelado_por: null,
+    cancelacion_tardia: false,
     created_at: nowIso(),
     aprobado_at: null,
     jugado_at: null,
@@ -106,8 +129,8 @@ export function mark_request_played(currentUserId: string, args: { p_request_id:
   if (request.estado !== "aprobado") {
     return { error: "Solo se puede marcar como jugada una solicitud aprobada" };
   }
-  const today = new Date().toISOString().slice(0, 10);
-  if (!offer.fecha_flexible && (offer.fecha as string) > today) {
+  const fechaRonda = (request.fecha as string | null) ?? (offer.fecha_flexible ? null : (offer.fecha as string | null));
+  if (fechaRonda && fechaRonda > hoyMx()) {
     return { error: "Aún no es la fecha de la ronda" };
   }
 
@@ -160,6 +183,115 @@ export function mark_request_played(currentUserId: string, args: { p_request_id:
   return { data: request };
 }
 
+// Réplicas de proponer_fechas, elegir_fecha y cancel_request (0028).
+export function proponer_fechas(
+  currentUserId: string,
+  args: { p_request_id: string; p_fecha1: string; p_hora1: string; p_fecha2: string; p_hora2: string },
+): RpcResult {
+  const request = findRequest(args.p_request_id);
+  if (!request) return { error: "Solicitud no encontrada" };
+  const offer = findOffer(request.offer_id as string)!;
+  if (offer.host_id !== currentUserId) return { error: "Solo el anfitrión puede proponer otras fechas" };
+  if (request.estado !== "pendiente") return { error: "Esta solicitud ya fue procesada" };
+  if (!args.p_fecha1 || !args.p_hora1 || !args.p_fecha2 || !args.p_hora2) {
+    return { error: "Propón dos fechas con su hora." };
+  }
+  if (args.p_fecha1 < hoyMx() || args.p_fecha2 < hoyMx()) {
+    return { error: "Las fechas propuestas no pueden haber pasado." };
+  }
+  if (args.p_fecha1 === args.p_fecha2 && args.p_hora1 === args.p_hora2) return { error: "Las dos opciones son iguales." };
+  request.estado = "contrapropuesta";
+  request.opciones = [
+    { fecha: args.p_fecha1, hora: args.p_hora1.slice(0, 5) },
+    { fecha: args.p_fecha2, hora: args.p_hora2.slice(0, 5) },
+  ];
+  return { data: request };
+}
+
+export function elegir_fecha(currentUserId: string, args: { p_request_id: string; p_opcion: number }): RpcResult {
+  const request = findRequest(args.p_request_id);
+  if (!request) return { error: "Solicitud no encontrada" };
+  if (request.guest_id !== currentUserId) return { error: "Solo el invitado puede elegir la fecha" };
+  if (request.estado !== "contrapropuesta") return { error: "Esta solicitud no tiene fechas por elegir" };
+  const opciones = request.opciones as { fecha: string; hora: string }[] | null;
+  const elegida = opciones?.[Number(args.p_opcion) - 1];
+  if (!elegida) return { error: "Opción no válida" };
+  if (elegida.fecha < hoyMx()) return { error: "Esa fecha ya pasó. Cancela y vuelve a solicitar con otra fecha." };
+  const offer = findOffer(request.offer_id as string)!;
+  if ((offer.pases_confirmados as number) >= (offer.pases_disponibles as number)) {
+    return { error: "Ya no quedan pases disponibles en esta oferta" };
+  }
+  const { invitado, anfitrion } = creditosRonda(reglasClub(offer.club_id), elegida.fecha, elegida.hora);
+  const profile = store.profiles.find((p) => p.id === currentUserId);
+  if (!profile || (profile.creditos_balance as number) < invitado) {
+    return { error: `No tienes créditos suficientes para esa fecha (cuesta ${invitado} créditos)` };
+  }
+  Object.assign(request, {
+    estado: "aprobado",
+    aprobado_at: nowIso(),
+    fecha: elegida.fecha,
+    hora: elegida.hora,
+    creditos_cobrados: invitado,
+    creditos_anfitrion: anfitrion,
+  });
+  offer.pases_confirmados = (offer.pases_confirmados as number) + 1;
+  if ((offer.pases_confirmados as number) >= (offer.pases_disponibles as number)) offer.estado = "cerrada";
+  return { data: request };
+}
+
+export function cancel_request(currentUserId: string, args: { p_request_id: string }): RpcResult {
+  const request = findRequest(args.p_request_id);
+  if (!request) return { error: "Solicitud no encontrada" };
+  const offer = findOffer(request.offer_id as string)!;
+  const esInvitado = request.guest_id === currentUserId;
+  if (!esInvitado && offer.host_id !== currentUserId) return { error: "No puedes cancelar esta solicitud" };
+
+  let tardia = false;
+  if (["pendiente", "contrapropuesta"].includes(request.estado as string)) {
+    if (!esInvitado) return { error: "Para no aceptar una solicitud usa Rechazar" };
+  } else if (request.estado === "aprobado") {
+    const fecha = (request.fecha as string | null) ?? (offer.fecha_flexible ? null : (offer.fecha as string | null));
+    const hora = ((request.hora as string | null) ?? (offer.fecha_flexible ? null : (offer.hora as string | null)) ?? "07:00").slice(0, 5);
+    const inicio = fecha ? new Date(`${fecha}T${hora}:00-06:00`).getTime() : null;
+    if (esInvitado && inicio !== null && inicio < Date.now()) {
+      return { error: "La ronda ya pasó; ya no se puede cancelar" };
+    }
+    tardia = esInvitado && inicio !== null && inicio - Date.now() < 24 * 60 * 60 * 1000;
+    offer.pases_confirmados = Math.max((offer.pases_confirmados as number) - 1, 0);
+    if (offer.estado === "cerrada") offer.estado = "activa";
+    if (tardia) {
+      const creditos = request.creditos_cobrados as number;
+      applyCreditTx({
+        id: uid("tx"),
+        user_id: request.guest_id as string,
+        tipo: "gastado",
+        monto: -creditos,
+        referencia: request.id as string,
+        nota: "Cancelaste con menos de 24 h",
+        created_at: nowIso(),
+      });
+      applyCreditTx({
+        id: uid("tx"),
+        user_id: offer.host_id as string,
+        tipo: "ganado",
+        monto: (request.creditos_anfitrion as number | null | undefined) ?? creditos,
+        referencia: request.id as string,
+        nota: "Tu invitado canceló con menos de 24 h",
+        created_at: nowIso(),
+      });
+    }
+  } else {
+    return { error: "Esta solicitud ya no se puede cancelar" };
+  }
+  Object.assign(request, {
+    estado: "cancelado",
+    cancelado_at: nowIso(),
+    cancelado_por: esInvitado ? "invitado" : "anfitrion",
+    cancelacion_tardia: tardia,
+  });
+  return { data: request };
+}
+
 // Réplica de validar_codigo_invitacion (0012): también se llama sin sesión.
 export function validarCodigo(codigoRaw: string) {
   const codigo = String(codigoRaw ?? "").trim().toUpperCase();
@@ -185,6 +317,9 @@ export const RPC_FUNCTIONS: Record<
     currentUserId: string,
     args: Record<string, string>,
   ) => RpcResult,
+  proponer_fechas: proponer_fechas as (currentUserId: string, args: Record<string, string>) => RpcResult,
+  elegir_fecha: elegir_fecha as unknown as (currentUserId: string, args: Record<string, string>) => RpcResult,
+  cancel_request: cancel_request as (currentUserId: string, args: Record<string, string>) => RpcResult,
 };
 
 // Despacho común para cualquier cliente mock (con cookies en la app, o fijo

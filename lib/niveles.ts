@@ -83,3 +83,46 @@ export const NIVEL_ESTILOS: Record<ClubNivel, string> = {
   gold: "bg-swf-dorado/25 text-swf-verde",
   silver: "bg-swf-verde/10 text-swf-verde/80",
 };
+
+/** Medio crédito extra en sábado y domingo de 7:00 a 11:00 en Gold y Premium (0028). */
+export const CREDITO_EXTRA_FIN_DE_SEMANA = 0.5;
+
+/** ¿Esa fecha y hora es sábado o domingo de 7:00 a 11:00? */
+export function esHorarioAltaDemanda(fecha: string | null | undefined, hora: string | null | undefined) {
+  if (!fecha || !hora) return false;
+  const dia = new Date(`${fecha}T12:00:00Z`).getUTCDay(); // 0 domingo, 6 sábado
+  const hhmm = hora.slice(0, 5);
+  return (dia === 0 || dia === 6) && hhmm >= "07:00" && hhmm <= "11:00";
+}
+
+/** Medio crédito extra si el club es Gold o Premium y es fin de semana temprano. */
+export function creditoExtra(
+  club: ClubReglas,
+  fecha: string | null | undefined,
+  hora: string | null | undefined,
+) {
+  const nivel = club?.nivel;
+  return (nivel === "premium" || nivel === "gold") && esHorarioAltaDemanda(fecha, hora)
+    ? CREDITO_EXTRA_FIN_DE_SEMANA
+    : 0;
+}
+
+/**
+ * Créditos de una ronda en una fecha y hora: lo que paga el invitado y lo que
+ * recibe el anfitrión. Misma regla que creditos_ronda en la base (0028).
+ */
+export function creditosRonda(
+  club: ClubReglas,
+  fecha: string | null | undefined,
+  hora: string | null | undefined,
+) {
+  const extra = creditoExtra(club, fecha, hora);
+  return { invitado: creditosOferta(club) + extra, anfitrion: creditosAnfitrion(club) + extra };
+}
+
+/** "1 crédito", "1.5 créditos", "3 créditos". */
+export function formatCreditos(n: number | string | null | undefined) {
+  const v = Number(n ?? 0);
+  const texto = Number.isInteger(v) ? String(v) : v.toFixed(1);
+  return `${texto} ${v === 1 ? "crédito" : "créditos"}`;
+}

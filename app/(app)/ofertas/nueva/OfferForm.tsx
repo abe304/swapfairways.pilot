@@ -362,6 +362,7 @@ function textoCreditos(club: Parameters<typeof creditosOferta>[0]) {
   const paga = creditosOferta(club);
   const recibe = creditosAnfitrion(club);
   const c = (n: number) => `${n} ${n === 1 ? "crédito" : "créditos"}`;
-  if (paga === recibe) return `${c(paga)} por ronda`;
-  return `tu invitado paga ${c(paga)} · tú recibes ${c(recibe)}`;
+  const extra = club?.nivel === "premium" || club?.nivel === "gold" ? " (+½ sáb y dom de 7 a 11 am)" : "";
+  if (paga === recibe) return `${c(paga)} por ronda${extra}`;
+  return `tu invitado paga ${c(paga)} · tú recibes ${c(recibe)}${extra}`;
 }

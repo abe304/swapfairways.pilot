@@ -4,12 +4,10 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireProfile } from "@/lib/auth";
-import { formatFecha, formatHora } from "@/lib/utils";
-import { sendEmail, nuevaSolicitudEmailHtml } from "@/lib/email";
+import { avisarNuevaSolicitud } from "@/lib/rondas";
 import { insertOffers, parseCostos, totalCostos } from "@/lib/offers";
 import { enviarCreditosActivados } from "@/lib/correos/enviar";
 import { getSiteUrl } from "@/lib/site";
-import { sinCorreos } from "@/lib/correos/excluidos";
 import { invitadoPagaGreenFee, type ClubAcceso, type GreenFeePaga } from "@/lib/niveles";
 
 // Fecha de hoy en hora del centro de México (UTC-6, sin horario de verano):
@@ -158,11 +156,13 @@ export async function createOffer(_prevState: unknown, formData: FormData) {
   redirect("/mis-rondas");
 }
 
-export async function solicitarUnion(offerId: string) {
-  const profile = await requireProfile();
+export async function solicitarUnion(offerId: string, fecha?: string, hora?: string) {
+  await requireProfile();
   const supabase = await createClient();
-  const { error } = await supabase.rpc("create_join_request", {
+  const { data, error } = await supabase.rpc("create_join_request", {
     p_offer_id: offerId,
+    ...(fecha ? { p_fecha: fecha } : {}),
+    ...(hora ? { p_hora: hora } : {}),
   });
 
   revalidatePath(`/ofertas/${offerId}`);
@@ -173,53 +173,11 @@ export async function solicitarUnion(offerId: string) {
   }
 
   try {
-    await notificarAnfitrion(offerId, profile.nombre);
+    const requestId = (data as { id?: string } | null)?.id;
+    if (requestId) await avisarNuevaSolicitud(requestId);
   } catch (err) {
     console.error("[solicitarUnion] No se pudo notificar al anfitrión:", err);
   }
 
   return { success: true };
-}
-
-// Best-effort: si falla (Resend/service role no configurados, modo demo,
-// etc.) no debe afectar la solicitud que ya se guardó exitosamente.
-async function notificarAnfitrion(offerId: string, guestNombre: string) {
-  const supabase = await createClient();
-  const { data: offer } = await supabase
-    .from("tee_time_offers")
-    .select("host_id, fecha, hora, fecha_flexible, clubs(nombre)")
-    .eq("id", offerId)
-    .single();
-  if (!offer) return;
-
-  const club = (offer as unknown as { clubs: { nombre: string } | null }).clubs;
-  const { data: hostProfile } = await supabase
-    .from("profiles")
-    .select("nombre")
-    .eq("id", offer.host_id)
-    .single();
-  if (!hostProfile) return;
-
-  const { createAdminClient } = await import("@/lib/supabase/admin");
-  const admin = createAdminClient();
-  if (sinCorreos(offer.host_id)) return;
-  const { data: authUser } = await admin.auth.admin.getUserById(offer.host_id);
-  const hostEmail = authUser?.user?.email;
-  if (!hostEmail) return;
-
-  const fechaLabel =
-    offer.fecha_flexible || !offer.fecha || !offer.hora
-      ? "fecha a coordinar"
-      : `${formatFecha(offer.fecha)} · ${formatHora(offer.hora)}`;
-
-  await sendEmail({
-    to: hostEmail,
-    subject: `Nueva solicitud para tu ronda en ${club?.nombre ?? "tu club"}`,
-    html: nuevaSolicitudEmailHtml({
-      hostNombre: hostProfile.nombre,
-      guestNombre,
-      clubNombre: club?.nombre ?? "tu club",
-      fechaLabel,
-    }),
-  });
 }

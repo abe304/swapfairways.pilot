@@ -285,15 +285,20 @@ export async function revisionDiaria(sitio: string) {
     if (!o) continue;
     const club = clubs.get(o.club_id as string);
     const clubNombre = (club?.nombre as string) ?? "tu club";
-    const fecha = o.fecha as string | null;
-    const fija = !o.fecha_flexible && !!fecha;
+    // Fecha de la ronda: la acordada en la solicitud (0028) o la de la oferta.
+    const fijaOferta = !o.fecha_flexible && !!o.fecha;
+    const fecha = ((s.fecha as string | null) ?? (fijaOferta ? (o.fecha as string) : null)) as string | null;
+    const fija = !!fecha;
+    // Un correo por anfitrión y fecha: en ofertas sin fecha cada solicitud
+    // puede tener la suya.
+    const grupo = fijaOferta ? (o.id as string) : `${o.id}|${fecha}`;
 
     // T4 · pendiente hace 48 h o más, y la ronda sigue vigente.
     if (
       s.estado === "pendiente" &&
       ahora - new Date(s.created_at as string).getTime() >= 2 * DIA_MS &&
       o.estado === "activa" &&
-      (!fija || (fecha as string) >= hoy)
+      (!fijaOferta || (o.fecha as string) >= hoy)
     ) {
       const hostId = o.host_id as string;
       contar(
@@ -307,7 +312,7 @@ export async function revisionDiaria(sitio: string) {
             sitio,
             invitado: nombre(s.guest_id as string),
             clubNombre,
-            fechaLabel: fechaLabel(o as never),
+            fechaLabel: fechaLabel({ fecha, hora: (s.hora as string | null) ?? (o.hora as string | null), fecha_flexible: !fecha }),
           }),
         }),
       );
@@ -315,16 +320,16 @@ export async function revisionDiaria(sitio: string) {
 
     // T7 · ronda aprobada mañana (solo fecha fija).
     if (s.estado === "aprobado" && fija && fecha === manana) {
-      const lista = t7PorOferta.get(o.id as string) ?? [];
+      const lista = t7PorOferta.get(grupo) ?? [];
       lista.push(s);
-      t7PorOferta.set(o.id as string, lista);
+      t7PorOferta.set(grupo, lista);
     }
 
     // T8 anfitrión · la ronda ya pasó (hasta 3 días) y sigue sin marcarse.
     if (s.estado === "aprobado" && fija && (fecha as string) >= haceTres && (fecha as string) <= ayer) {
-      const lista = t8PorOferta.get(o.id as string) ?? [];
+      const lista = t8PorOferta.get(grupo) ?? [];
       lista.push(s);
-      t8PorOferta.set(o.id as string, lista);
+      t8PorOferta.set(grupo, lista);
     }
 
     // T8 invitado · la ronda se marcó como jugada en los últimos 3 días.
@@ -352,15 +357,17 @@ export async function revisionDiaria(sitio: string) {
     }
   }
 
-  for (const [offerId, lista] of t7PorOferta) {
+  for (const [grupo, lista] of t7PorOferta) {
+    const offerId = lista[0].offer_id as string;
     const o = ofertas.get(offerId)!;
+    const horaRonda = (lista[0].hora as string | null) ?? (o.hora as string | null);
     const club = clubs.get(o.club_id as string);
     const hostId = o.host_id as string;
     const base = {
       sitio,
       clubNombre: (club?.nombre as string) ?? "el club",
       ciudad: (club?.ciudad as string | null) ?? null,
-      hora: o.hora ? formatHora(o.hora as string) : "la hora acordada",
+      hora: horaRonda ? formatHora(horaRonda) : "la hora acordada",
       costoInvitado: (o.costo_estimado as number | null) ?? null,
       offerId,
     };
@@ -369,7 +376,7 @@ export async function revisionDiaria(sitio: string) {
       await enviarUnaVez(cliente, {
         userId: hostId,
         tipo: "T7",
-        referencia: offerId,
+        referencia: grupo,
         correo: t7RondaManana({
           ...base,
           nombre: nombre(hostId),
@@ -392,8 +399,8 @@ export async function revisionDiaria(sitio: string) {
     }
   }
 
-  for (const [offerId, lista] of t8PorOferta) {
-    const o = ofertas.get(offerId)!;
+  for (const [grupo, lista] of t8PorOferta) {
+    const o = ofertas.get(lista[0].offer_id as string)!;
     const club = clubs.get(o.club_id as string);
     const hostId = o.host_id as string;
     contar(
@@ -401,7 +408,7 @@ export async function revisionDiaria(sitio: string) {
       await enviarUnaVez(cliente, {
         userId: hostId,
         tipo: "T8",
-        referencia: offerId,
+        referencia: grupo,
         correo: t8MarcarJugada({
           nombre: nombre(hostId),
           sitio,

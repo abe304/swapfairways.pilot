@@ -1,5 +1,8 @@
 import { NivelBadge } from "@/components/NivelBadge";
-import { accesoLabel, creditosAnfitrion, creditosOferta, invitadoPagaGreenFee, type ClubAcceso, type ClubNivel } from "@/lib/niveles";
+import { accesoLabel, creditosRonda, formatCreditos, invitadoPagaGreenFee, type ClubAcceso, type ClubNivel } from "@/lib/niveles";
+import { avisoAlCancelar, fechaDeRonda, fechaHoraLabel } from "@/lib/rondas";
+import { CancelarRonda } from "../../mis-rondas/CancelarRonda";
+import { ElegirFecha } from "../../mis-rondas/ElegirFecha";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -14,6 +17,7 @@ import { COSTO_CONCEPTOS, parteInvitado, totalCostos, type Costos, type CostoKey
 
 const ESTADO_LABEL: Record<string, string> = {
   pendiente: "Solicitud enviada — esperando al anfitrión",
+  contrapropuesta: "Tu anfitrión propone otras fechas",
   aprobado: "¡Confirmado! Revisa los detalles de encuentro abajo",
   rechazado: "El anfitrión no aprobó esta solicitud",
   jugado: "Ronda jugada",
@@ -108,8 +112,9 @@ export default async function OfertaDetallePage({
 
   const isHost = offer.host_id === profile.id;
   const cuposLibres = offer.pases_disponibles - offer.pases_confirmados;
-  const costoCreditos = creditosOferta(club);
-  const creditosHost = creditosAnfitrion(club);
+  const proponerFecha = offer.fecha_flexible || !offer.fecha || !offer.hora;
+  const creditosFijos = creditosRonda(club, proponerFecha ? null : offer.fecha, proponerFecha ? null : offer.hora);
+  const extraFinDeSemana = proponerFecha && (club?.nivel === "premium" || club?.nivel === "gold");
   const { data: documentosClub } = await supabase
     .from("club_documentos")
     .select("id, tipo, titulo, url")
@@ -125,12 +130,19 @@ export default async function OfertaDetallePage({
     club?.requiere_ghin ||
     club?.recomendacion_llegada;
 
-  const { data: myRequest } = await supabase
+  // La más reciente: después de cancelar se puede volver a solicitar.
+  const { data: misSolicitudes } = await supabase
     .from("requests")
     .select("*")
     .eq("offer_id", id)
     .eq("guest_id", profile.id)
-    .maybeSingle();
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const myRequest = misSolicitudes?.[0] ?? null;
+  const ronda = fechaDeRonda(myRequest, offer);
+  const costoCreditos = myRequest ? Number(myRequest.creditos_cobrados) : creditosFijos.invitado;
+  const creditosHost = creditosFijos.anfitrion;
+  const puedeSolicitar = !myRequest || ["rechazado", "cancelado"].includes(myRequest.estado);
 
   const detallesLiberados = isHost || ["aprobado", "jugado"].includes(myRequest?.estado ?? "");
 
@@ -173,9 +185,16 @@ export default async function OfertaDetallePage({
           </Badge>
         </div>
         <p className="text-lg text-swf-verde">
-          {offer.fecha_flexible || !offer.fecha || !offer.hora
-            ? "Fecha a coordinar con el anfitrión"
-            : `${formatFecha(offer.fecha)} · ${formatHora(offer.hora)}`}
+          {myRequest && ronda.fecha && ["pendiente", "aprobado", "jugado"].includes(myRequest.estado) ? (
+            <>
+              {myRequest.estado === "pendiente" && proponerFecha ? "Propusiste: " : "Tu ronda: "}
+              {fechaHoraLabel(ronda.fecha, ronda.hora)}
+            </>
+          ) : proponerFecha ? (
+            "Fecha a coordinar con el anfitrión"
+          ) : (
+            `${formatFecha(offer.fecha!)} · ${formatHora(offer.hora!)}`
+          )}
         </p>
         <p className="mt-1 text-sm text-swf-verde/70">
           {cuposLibres} de {offer.pases_disponibles} pases disponibles
@@ -199,9 +218,10 @@ export default async function OfertaDetallePage({
           ) : null}
           <Badge tone="gold">
             {isHost
-              ? `Recibes ${creditosHost} ${creditosHost === 1 ? "crédito" : "créditos"} por invitado`
-              : `Vale ${costoCreditos} ${costoCreditos === 1 ? "crédito" : "créditos"}`}
+              ? `Recibes ${formatCreditos(creditosHost)} por invitado`
+              : `Vale ${formatCreditos(costoCreditos)}`}
           </Badge>
+          {extraFinDeSemana && !myRequest ? <Badge>+½ crédito sáb y dom de 7 a 11 am</Badge> : null}
           {invitadoPagaGreenFee(club?.acceso) ? <Badge>El green fee lo paga el invitado</Badge> : null}
         </div>
 
@@ -265,7 +285,7 @@ export default async function OfertaDetallePage({
             : ""}
           {costoCreditos === 1
             ? "El crédito de la salida es aparte."
-            : `Los ${costoCreditos} créditos de la salida son aparte.`}
+            : `Los ${formatCreditos(costoCreditos)} de la salida son aparte.`}
         </p>
       </Card>
 
@@ -363,10 +383,46 @@ export default async function OfertaDetallePage({
               Ir a Mis rondas
             </LinkButton>
           </div>
-        ) : myRequest ? (
-          <p className="text-sm font-medium text-swf-verde">
-            {ESTADO_LABEL[myRequest.estado]}
-          </p>
+        ) : myRequest && !puedeSolicitar ? (
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-swf-verde">{ESTADO_LABEL[myRequest.estado]}</p>
+            {myRequest.estado === "aprobado" && ronda.fecha ? (
+              <p className="text-sm text-swf-verde/80">
+                <span className="font-medium">{fechaHoraLabel(ronda.fecha, ronda.hora)}</span> ·{" "}
+                {formatCreditos(costoCreditos)} (se cobran cuando se juega)
+              </p>
+            ) : null}
+            {myRequest.estado === "contrapropuesta" && myRequest.opciones ? (
+              <ElegirFecha
+                requestId={myRequest.id}
+                opciones={(myRequest.opciones as { fecha: string; hora: string }[]).map((o) => ({
+                  label: fechaHoraLabel(o.fecha, o.hora),
+                  creditos: formatCreditos(creditosRonda(club, o.fecha, o.hora).invitado),
+                }))}
+              />
+            ) : null}
+            {["pendiente", "contrapropuesta", "aprobado"].includes(myRequest.estado) ? (
+              <>
+                {myRequest.estado === "aprobado" ? (
+                  <p className="text-xs text-swf-verde/60">
+                    Puedes cancelar sin costo hasta 24 horas antes. Después se te cobran los créditos y los
+                    recibe tu anfitrión.
+                  </p>
+                ) : null}
+                <CancelarRonda
+                  requestId={myRequest.id}
+                  label={myRequest.estado === "aprobado" ? "Cancelar ronda" : "Retirar solicitud"}
+                  aviso={avisoAlCancelar({
+                    esInvitado: true,
+                    estado: myRequest.estado,
+                    fecha: ronda.fecha,
+                    hora: ronda.hora,
+                    creditos: costoCreditos,
+                  })}
+                />
+              </>
+            ) : null}
+          </div>
         ) : cuposLibres > 0 && offer.estado === "activa" && !yaPublico ? (
           <div className="rounded-md bg-swf-dorado/15 px-4 py-3 text-sm text-swf-verde">
             <p className="font-medium">Primero publica una ronda en tu club</p>
@@ -381,7 +437,18 @@ export default async function OfertaDetallePage({
             </div>
           </div>
         ) : cuposLibres > 0 && offer.estado === "activa" ? (
-          <RequestButton offerId={offer.id} costoCreditos={costoCreditos} />
+          <div className="space-y-3">
+            {myRequest ? (
+              <p className="text-sm text-swf-verde/70">{ESTADO_LABEL[myRequest.estado]}. Puedes volver a solicitar.</p>
+            ) : null}
+            <RequestButton
+              offerId={offer.id}
+              club={club}
+              proponerFecha={proponerFecha}
+              fechaOferta={offer.fecha}
+              horaOferta={offer.hora}
+            />
+          </div>
         ) : (
           <p className="text-sm text-swf-verde/60">Ya no quedan pases disponibles.</p>
         )}

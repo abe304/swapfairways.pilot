@@ -6,6 +6,21 @@ import { formatFecha, formatHora, nombreConHc } from "@/lib/utils";
 import { HOSTED_OFFERS_SELECT, MY_REQUESTS_SELECT } from "@/lib/queries";
 import { approveRequest, rejectRequest, markPlayed } from "./actions";
 import { ActionButton } from "./ActionButton";
+import { ProponerFechas } from "./ProponerFechas";
+import { ElegirFecha } from "./ElegirFecha";
+import { CancelarRonda } from "./CancelarRonda";
+import { avisoAlCancelar, fechaDeRonda, fechaHoraLabel } from "@/lib/rondas";
+import { creditosRonda, formatCreditos, type ClubAcceso, type ClubNivel } from "@/lib/niveles";
+
+type Opcion = { fecha: string; hora: string };
+type CamposRonda = {
+  fecha: string | null;
+  hora: string | null;
+  opciones: Opcion[] | null;
+  creditos_cobrados: number;
+  cancelado_por: "invitado" | "anfitrion" | null;
+  cancelacion_tardia: boolean;
+};
 
 type HostedOffer = {
   id: string;
@@ -15,15 +30,18 @@ type HostedOffer = {
   pases_disponibles: number;
   pases_confirmados: number;
   clubs: { nombre: string } | null;
-  requests: Array<{
-    id: string;
-    estado: string;
-    guest_id: string;
-    profiles: { nombre: string; handicap_manual: number | null } | null;
-  }>;
+  requests: Array<
+    CamposRonda & {
+      id: string;
+      estado: string;
+      guest_id: string;
+      created_at: string;
+      profiles: { nombre: string; handicap_manual: number | null } | null;
+    }
+  >;
 };
 
-type GuestRequest = {
+type GuestRequest = CamposRonda & {
   id: string;
   estado: string;
   offer_id: string;
@@ -32,7 +50,7 @@ type GuestRequest = {
     hora: string | null;
     fecha_flexible: boolean;
     host_id: string;
-    clubs: { nombre: string } | null;
+    clubs: { nombre: string; nivel: ClubNivel; acceso: ClubAcceso; costo_creditos: number } | null;
     profiles: { nombre: string; handicap_manual: number | null } | null;
   } | null;
 };
@@ -42,8 +60,27 @@ function offerFechaLabel(offer: { fecha: string | null; hora: string | null; fec
   return `${formatFecha(offer.fecha)} · ${formatHora(offer.hora)}`;
 }
 
+const hoyMx = () => new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+const ESTADO_LABEL: Record<string, string> = {
+  pendiente: "pendiente",
+  contrapropuesta: "eligiendo fecha",
+  aprobado: "confirmada",
+  rechazado: "rechazada",
+  jugado: "jugada",
+  cancelado: "cancelada",
+};
+
+function notaCancelacion(r: CamposRonda, vista: "anfitrion" | "invitado") {
+  if (!r.cancelado_por) return null;
+  const quien =
+    r.cancelado_por === vista ? "Cancelaste" : r.cancelado_por === "invitado" ? "Canceló el invitado" : "Canceló el anfitrión";
+  return r.cancelacion_tardia ? `${quien} con menos de 24 h; se cobraron los créditos.` : `${quien}.`;
+}
+
 const ESTADO_TONE: Record<string, "default" | "gold" | "success" | "warning" | "danger"> = {
   pendiente: "warning",
+  contrapropuesta: "warning",
   aprobado: "success",
   rechazado: "danger",
   jugado: "gold",
@@ -137,8 +174,6 @@ export default async function MisRondasPage({
         ) : (
           <div className="space-y-4">
             {hostedOffers.map((offer) => {
-              const puedeMarcarJugada =
-                offer.fecha_flexible || (!!offer.fecha && new Date(offer.fecha) <= new Date());
               return (
                 <Card key={offer.id}>
                   <div className="mb-3 flex items-center justify-between">
@@ -157,7 +192,14 @@ export default async function MisRondasPage({
                     <p className="text-sm text-swf-verde/50">Sin solicitudes todavía.</p>
                   ) : (
                     <ul className="space-y-3">
-                      {offer.requests.map((req) => (
+                      {[...offer.requests]
+                        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+                        .map((req) => {
+                        const ronda = fechaDeRonda(req, offer);
+                        const propuso = offer.fecha_flexible || !offer.fecha || !offer.hora;
+                        const puedeMarcarJugada = !ronda.fecha || ronda.fecha <= hoyMx();
+                        const nota = notaCancelacion(req, "anfitrion");
+                        return (
                         <li
                           key={req.id}
                           className="flex flex-wrap items-center justify-between gap-2 border-t border-swf-verde/10 pt-3"
@@ -169,17 +211,30 @@ export default async function MisRondasPage({
                             >
                               {nombreConHc(req.profiles?.nombre, req.profiles?.handicap_manual)}
                             </Link>{" "}
-                            <Badge tone={ESTADO_TONE[req.estado]}>{req.estado}</Badge>
+                            <Badge tone={ESTADO_TONE[req.estado]}>{ESTADO_LABEL[req.estado] ?? req.estado}</Badge>
+                            {ronda.fecha && propuso ? (
+                              <p className="mt-1 text-sm text-swf-verde/80">
+                                {req.estado === "pendiente" ? "Propone: " : ""}
+                                <span className="font-medium">{fechaHoraLabel(ronda.fecha, ronda.hora)}</span>
+                              </p>
+                            ) : null}
+                            {req.estado === "contrapropuesta" && req.opciones ? (
+                              <p className="mt-1 text-xs text-swf-verde/60">
+                                Le propusiste: {req.opciones.map((o) => fechaHoraLabel(o.fecha, o.hora)).join(" o ")}. Esperando que elija.
+                              </p>
+                            ) : null}
+                            {nota ? <p className="mt-1 text-xs text-swf-verde/60">{nota}</p> : null}
                           </div>
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2">
                             {req.estado === "pendiente" ? (
                               <>
                                 <ActionButton
-                                  label="Aprobar"
+                                  label={propuso && ronda.fecha ? "Aceptar fecha" : "Aprobar"}
                                   pendingLabel="Aprobando..."
                                   requestId={req.id}
                                   action={approveRequest}
                                 />
+                                {propuso && ronda.fecha ? <ProponerFechas requestId={req.id} /> : null}
                                 <ActionButton
                                   label="Rechazar"
                                   pendingLabel="Rechazando..."
@@ -190,13 +245,25 @@ export default async function MisRondasPage({
                               </>
                             ) : null}
                             {req.estado === "aprobado" ? (
-                              <ActionButton
-                                label={puedeMarcarJugada ? "Marcar ronda jugada" : "Disponible el día de la ronda"}
-                                pendingLabel="Guardando..."
-                                variant="secondary"
-                                requestId={req.id}
-                                action={markPlayed}
-                              />
+                              <>
+                                <ActionButton
+                                  label={puedeMarcarJugada ? "Marcar ronda jugada" : "Disponible el día de la ronda"}
+                                  pendingLabel="Guardando..."
+                                  variant="secondary"
+                                  requestId={req.id}
+                                  action={markPlayed}
+                                />
+                                <CancelarRonda
+                                  requestId={req.id}
+                                  aviso={avisoAlCancelar({
+                                    esInvitado: false,
+                                    estado: req.estado,
+                                    fecha: ronda.fecha,
+                                    hora: ronda.hora,
+                                    creditos: req.creditos_cobrados,
+                                  })}
+                                />
+                              </>
                             ) : null}
                             {req.estado === "jugado" ? (
                               <Link
@@ -208,7 +275,8 @@ export default async function MisRondasPage({
                             ) : null}
                           </div>
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   )}
                 </Card>
@@ -234,32 +302,63 @@ export default async function MisRondasPage({
           </Card>
         ) : (
           <div className="space-y-3">
-            {myRequests.map((req) => (
+            {myRequests.map((req) => {
+              const ronda = fechaDeRonda(req, req.tee_time_offers);
+              const nota = notaCancelacion(req, "invitado");
+              const club = req.tee_time_offers?.clubs;
+              return (
               <Card key={req.id}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <Link href={`/ofertas/${req.offer_id}`} className="font-medium text-swf-verde hover:underline">
-                      {req.tee_time_offers?.clubs?.nombre}
+                      {club?.nombre}
                     </Link>
                     <p className="text-sm text-swf-verde/70">
-                      {req.tee_time_offers ? offerFechaLabel(req.tee_time_offers) : ""} · Anfitrión:{" "}
+                      {req.estado === "pendiente" && ronda.fecha && req.tee_time_offers?.fecha_flexible ? "Propusiste: " : ""}
+                      {req.estado === "contrapropuesta" ? "Elige fecha" : fechaHoraLabel(ronda.fecha, ronda.hora)} · Anfitrión:{" "}
                       {nombreConHc(
                         req.tee_time_offers?.profiles?.nombre,
                         req.tee_time_offers?.profiles?.handicap_manual,
                       )}
                     </p>
+                    {nota ? <p className="mt-1 text-xs text-swf-verde/60">{nota}</p> : null}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge tone={ESTADO_TONE[req.estado]}>{req.estado}</Badge>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={ESTADO_TONE[req.estado]}>{ESTADO_LABEL[req.estado] ?? req.estado}</Badge>
                     {req.estado === "jugado" ? (
                       <Link href={`/rondas/${req.id}/resena`} className="text-sm text-swf-dorado underline">
                         Ver / dejar reseña
                       </Link>
                     ) : null}
+                    {["pendiente", "contrapropuesta", "aprobado"].includes(req.estado) ? (
+                      <CancelarRonda
+                        requestId={req.id}
+                        label={req.estado === "aprobado" ? "Cancelar ronda" : "Retirar solicitud"}
+                        aviso={avisoAlCancelar({
+                          esInvitado: true,
+                          estado: req.estado,
+                          fecha: ronda.fecha,
+                          hora: ronda.hora,
+                          creditos: req.creditos_cobrados,
+                        })}
+                      />
+                    ) : null}
                   </div>
                 </div>
+                {req.estado === "contrapropuesta" && req.opciones ? (
+                  <div className="mt-3 border-t border-swf-verde/10 pt-3">
+                    <ElegirFecha
+                      requestId={req.id}
+                      opciones={req.opciones.map((o) => ({
+                        label: fechaHoraLabel(o.fecha, o.hora),
+                        creditos: formatCreditos(creditosRonda(club, o.fecha, o.hora).invitado),
+                      }))}
+                    />
+                  </div>
+                ) : null}
               </Card>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

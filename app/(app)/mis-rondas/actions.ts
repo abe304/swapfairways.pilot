@@ -2,30 +2,41 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { formatFecha, formatHora } from "@/lib/utils";
-import { sendEmail, solicitudAprobadaEmailHtml, googleCalendarLink } from "@/lib/email";
-import { sinCorreos } from "@/lib/correos/excluidos";
+import { avisarCancelacion, avisarConfirmada, avisarContrapropuesta, avisarFechaElegida } from "@/lib/rondas";
 
-async function callRpc(fn: "approve_request" | "reject_request" | "mark_request_played", requestId: string) {
+type Resultado = { error?: string; success?: boolean };
+
+function refrescar() {
+  revalidatePath("/mis-rondas");
+  revalidatePath("/ofertas", "layout");
+  revalidatePath("/creditos");
+}
+
+async function callRpc(
+  fn: "approve_request" | "reject_request" | "mark_request_played" | "cancel_request",
+  requestId: string,
+): Promise<Resultado> {
   const supabase = await createClient();
   const { error } = await supabase.rpc(fn, { p_request_id: requestId });
-  revalidatePath("/mis-rondas");
-  revalidatePath("/ofertas");
-  revalidatePath("/creditos");
+  refrescar();
   if (error) return { error: error.message };
   return { success: true };
 }
 
+// Los avisos son best-effort: si fallan (Resend o service role sin
+// configurar, modo demo) no deshacen la acción que ya se guardó.
+async function avisar(nombre: string, fn: () => Promise<void>) {
+  try {
+    await fn();
+  } catch (err) {
+    console.error(`[mis-rondas] No se pudo enviar el aviso (${nombre}):`, err);
+  }
+}
+
+/** El anfitrión acepta la fecha propuesta (o la de la oferta). */
 export async function approveRequest(requestId: string) {
   const result = await callRpc("approve_request", requestId);
-  if (result.error) return result;
-
-  try {
-    await notificarSolicitudAprobada(requestId);
-  } catch (err) {
-    console.error("[approveRequest] No se pudo notificar al invitado:", err);
-  }
-
+  if (!result.error) await avisar("confirmada", () => avisarConfirmada(requestId));
   return result;
 }
 
@@ -37,72 +48,49 @@ export async function markPlayed(requestId: string) {
   return callRpc("mark_request_played", requestId);
 }
 
-// Best-effort: si falla (Resend/service role no configurados, modo demo,
-// etc.) no debe afectar la aprobación que ya se guardó exitosamente.
-async function notificarSolicitudAprobada(requestId: string) {
+/** Invitado o anfitrión cancelan. El invitado con menos de 24 h paga la ronda. */
+export async function cancelRequest(requestId: string) {
   const supabase = await createClient();
-  const { data: request } = await supabase
-    .from("requests")
-    .select(
-      "guest_id, tee_time_offers(host_id, fecha, hora, fecha_flexible, nota, clubs(nombre, direccion))",
-    )
-    .eq("id", requestId)
-    .single();
-  if (!request) return;
+  const { data: antes } = await supabase.from("requests").select("estado").eq("id", requestId).single();
+  const result = await callRpc("cancel_request", requestId);
+  // Solo se avisa si la ronda estaba confirmada (retirar una solicitud
+  // pendiente no le importa a nadie más).
+  if (!result.error && antes?.estado === "aprobado") {
+    await avisar("cancelación", () => avisarCancelacion(requestId));
+  }
+  return result;
+}
 
-  const offer = (
-    request as unknown as {
-      tee_time_offers: {
-        host_id: string;
-        fecha: string | null;
-        hora: string | null;
-        fecha_flexible: boolean;
-        nota: string | null;
-        clubs: { nombre: string; direccion: string | null } | null;
-      } | null;
-    }
-  ).tee_time_offers;
-  if (!offer) return;
-
-  const club = offer.clubs;
-
-  const [{ data: hostProfile }, { data: guestProfile }] = await Promise.all([
-    supabase.from("profiles").select("nombre").eq("id", offer.host_id).single(),
-    supabase.from("profiles").select("nombre").eq("id", request.guest_id).single(),
-  ]);
-  if (!hostProfile || !guestProfile) return;
-
-  const { createAdminClient } = await import("@/lib/supabase/admin");
-  const admin = createAdminClient();
-  if (sinCorreos(request.guest_id)) return;
-  const { data: authUser } = await admin.auth.admin.getUserById(request.guest_id);
-  const guestEmail = authUser?.user?.email;
-  if (!guestEmail) return;
-
-  const tieneFechaFija = !offer.fecha_flexible && offer.fecha && offer.hora;
-  const fechaLabel = tieneFechaFija
-    ? `${formatFecha(offer.fecha!)} · ${formatHora(offer.hora!)}`
-    : "fecha a coordinar con el anfitrión";
-
-  const calendarLink = tieneFechaFija
-    ? googleCalendarLink({
-        title: `Ronda de golf en ${club?.nombre ?? "SwapFairways"}`,
-        location: club?.direccion ?? club?.nombre ?? "",
-        description: offer.nota || "Ronda coordinada a través de SwapFairways.",
-        fecha: offer.fecha!,
-        hora: offer.hora!,
-      })
-    : null;
-
-  await sendEmail({
-    to: guestEmail,
-    subject: `¡Confirmado! Tu ronda en ${club?.nombre ?? "el club"}`,
-    html: solicitudAprobadaEmailHtml({
-      guestNombre: guestProfile.nombre,
-      hostNombre: hostProfile.nombre,
-      clubNombre: club?.nombre ?? "el club",
-      fechaLabel,
-      calendarLink,
-    }),
+/** El anfitrión no puede en la fecha propuesta y ofrece 2 opciones. */
+export async function proponerFechas(
+  requestId: string,
+  opciones: { fecha: string; hora: string }[],
+): Promise<Resultado> {
+  const [a, b] = opciones;
+  if (!a?.fecha || !a?.hora || !b?.fecha || !b?.hora) {
+    return { error: "Propón dos fechas, cada una con su hora." };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("proponer_fechas", {
+    p_request_id: requestId,
+    p_fecha1: a.fecha,
+    p_hora1: a.hora,
+    p_fecha2: b.fecha,
+    p_hora2: b.hora,
   });
+  refrescar();
+  if (error) return { error: error.message };
+  await avisar("contrapropuesta", () => avisarContrapropuesta(requestId));
+  return { success: true };
+}
+
+/** El invitado elige una de las 2 fechas del anfitrión: queda confirmada. */
+export async function elegirFecha(requestId: string, opcion: 1 | 2): Promise<Resultado> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("elegir_fecha", { p_request_id: requestId, p_opcion: opcion });
+  refrescar();
+  if (error) return { error: error.message };
+  await avisar("confirmada", () => avisarConfirmada(requestId));
+  await avisar("fecha elegida", () => avisarFechaElegida(requestId));
+  return { success: true };
 }

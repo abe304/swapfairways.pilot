@@ -1,5 +1,5 @@
 import { NivelBadge } from "@/components/NivelBadge";
-import { creditosOferta, type ClubAcceso, type ClubNivel, type GreenFeePaga } from "@/lib/niveles";
+import { creditosRonda, formatCreditos, type ClubAcceso, type ClubNivel, type GreenFeePaga } from "@/lib/niveles";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Card, Badge } from "@/components/ui/Card";
@@ -66,8 +66,13 @@ function OfferCard({ offer }: { offer: OfferRow }) {
         <div className="mt-3 flex flex-wrap gap-2">
           {club ? <NivelBadge nivel={club.nivel} className="self-center" /> : null}
           <Badge tone="gold">
-            {creditosOferta(club)}{" "}
-            {creditosOferta(club) === 1 ? "crédito" : "créditos"}
+            {formatCreditos(
+              creditosRonda(
+                club,
+                offer.fecha_flexible ? null : offer.fecha,
+                offer.fecha_flexible ? null : offer.hora,
+              ).invitado,
+            )}
           </Badge>
           {offer.caddie_compartido ? <Badge>Caddie compartido</Badge> : null}
           {offer.carrito_compartido ? <Badge>Carrito compartido</Badge> : null}

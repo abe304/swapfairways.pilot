@@ -32,7 +32,7 @@ Versión 1 · 2026-11-19 · Para revisar antes de programar.
 | T4 | Tienes una solicitud esperando | 48 h sin respuesta | Se cancela si aprueba o rechaza | Responder | % respondidas en 72 h | **Programado** |
 | T5 | Solicitud aprobada (al invitado) | Al aprobar | — | Agregar al calendario | — | **Ya existe** |
 | T6 | Solicitud no aprobada | Al rechazar | — | Ver otras ofertas | % que vuelve a solicitar | Nuevo |
-| T7 | Tu ronda es mañana | 24 h antes (a los dos) | Solo con fecha fija | Ver detalles | Rondas que no se cancelan | **Programado** |
+| T7 | Tu ronda es mañana | 24 h antes (a los dos) | Con la fecha de la oferta o la acordada en la solicitud (0028) | Ver detalles | Rondas que no se cancelan | **Programado** |
 | T8 | ¿Cómo estuvo la ronda? | Día siguiente | Anfitrión: marcar jugada · los dos: reseña | Marcar jugada / Dejar reseña | % jugadas marcadas en 48 h | **Programado** |
 | T9 | Tu invitado jugó: ganaste créditos | Al pagar el referido | — | Invitar a otro socio | Referidos por socio | Nuevo |
 | S0 | Te falta un paso para usar SwapFairways | Día 2 sin club en el perfil | Solo una vez; se cancela si agrega club | Agregar mi club | % que agrega club después de S0 | **Programado** (2026-11-24) |
@@ -245,6 +245,18 @@ Una red así solo funciona si sus socios la usan, y quiero que valga la pena par
 > Solo mostramos las líneas cuyos números se ven bien; si un número es bajo, quitamos esa línea.
 
 ---
+
+## Avisos al momento de la ronda (0028, `lib/rondas.ts`)
+
+No pasan por la revisión diaria; salen en cuanto ocurre la acción.
+
+| Aviso | A quién | Cuándo |
+|---|---|---|
+| Nueva solicitud | Anfitrión | Al solicitar; incluye la fecha que propone el invitado |
+| Elige la fecha de tu ronda | Invitado | El anfitrión propone 2 fechas |
+| ¡Confirmado! | Invitado | Al aprobar o al elegir fecha; lleva fecha, hora, dirección, teléfono del anfitrión, nota, costo, créditos, Google Calendar y la regla de cancelación |
+| Tu ronda quedó confirmada | Anfitrión | El invitado eligió una de sus 2 fechas |
+| Se canceló una ronda | La otra persona | Al cancelar una ronda confirmada; dice si hubo cobro por cancelar con menos de 24 h |
 
 ## Cómo está programado (T1, T2, T4, T7 y T8)
 - **Código:** las plantillas están en `lib/correos/plantillas.ts` (si cambias un texto aquí, cámbialo también allá) y la lógica de envío en `lib/correos/enviar.ts`.

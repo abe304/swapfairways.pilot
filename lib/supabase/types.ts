@@ -3,12 +3,7 @@
 //   npx supabase gen types typescript --linked > lib/supabase/types.ts
 
 export type OfferEstado = "activa" | "cerrada" | "cancelada";
-export type RequestEstado =
-  | "pendiente"
-  | "aprobado"
-  | "rechazado"
-  | "jugado"
-  | "cancelado";
+export type RequestEstado = "pendiente" | "contrapropuesta" | "aprobado" | "rechazado" | "jugado" | "cancelado";
 export type CreditTipo = "bienvenida" | "ganado" | "gastado" | "ajuste_admin" | "referido";
 export type ClubTipo = "privado" | "publico";
 import type { ClubAcceso, ClubNivel, GreenFeePaga } from "@/lib/niveles";
@@ -305,6 +300,14 @@ export type Request = {
   creditos_cobrados: number;
   /** Lo que recibe el anfitrión al jugarse (0024); null = lo mismo que creditos_cobrados. */
   creditos_anfitrion?: number | null;
+  /** Fecha y hora acordadas para la ronda (0028); null en solicitudes anteriores. */
+  fecha?: string | null;
+  hora?: string | null;
+  /** Las 2 fechas que propone el anfitrión (estado 'contrapropuesta'). */
+  opciones?: { fecha: string; hora: string }[] | null;
+  cancelado_at?: string | null;
+  cancelado_por?: "invitado" | "anfitrion" | null;
+  cancelacion_tardia?: boolean;
   created_at: string;
   aprobado_at: string | null;
   jugado_at: string | null;
@@ -612,7 +615,19 @@ export interface Database {
     Views: Record<string, never>;
     Functions: {
       create_join_request: {
-        Args: { p_offer_id: string };
+        Args: { p_offer_id: string; p_fecha?: string; p_hora?: string };
+        Returns: Request;
+      };
+      proponer_fechas: {
+        Args: { p_request_id: string; p_fecha1: string; p_hora1: string; p_fecha2: string; p_hora2: string };
+        Returns: Request;
+      };
+      elegir_fecha: {
+        Args: { p_request_id: string; p_opcion: number };
+        Returns: Request;
+      };
+      cancel_request: {
+        Args: { p_request_id: string };
         Returns: Request;
       };
       approve_request: {
