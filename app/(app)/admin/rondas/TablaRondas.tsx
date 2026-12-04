@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Badge, Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Field";
-import { formatFecha, formatHora, formatMoneda } from "@/lib/utils";
+import { formatFecha, formatHora, formatMoneda, momentoSalida } from "@/lib/utils";
 
 export type SolicitudAdmin = {
   id: string;
@@ -60,7 +60,11 @@ const ESTADO_SOLICITUD: Record<string, { label: string; tone: "default" | "gold"
 };
 
 const ACTIVAS = ["pendiente", "contrapropuesta", "aprobado"];
-const hoy = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/** Confirmada, ya pasó la hora de salida y el anfitrión no la ha marcado como jugada. */
+function faltaMarcar(s: SolicitudAdmin) {
+  return s.estado === "aprobado" && !!s.fecha && momentoSalida({ fecha: s.fecha, hora: s.hora }) === "pasada";
+}
 
 function fechaLabel(fecha: string | null, hora: string | null) {
   if (!fecha) return "Fecha a coordinar";
@@ -133,6 +137,7 @@ export function TablaRondas({ rondas }: { rondas: RondaAdmin[] }) {
       pendientes: todas.filter((s) => s.estado === "pendiente" || s.estado === "contrapropuesta").length,
       confirmadas: rondas.filter(esProxima).flatMap((r) => r.solicitudes).filter((s) => s.estado === "aprobado").length,
       jugadas: todas.filter((s) => s.estado === "jugado").length,
+      sinMarcar: todas.filter(faltaMarcar).length,
       canceladas: todas.filter((s) => s.estado === "cancelado").length,
     };
   }, [rondas]);
@@ -174,13 +179,14 @@ export function TablaRondas({ rondas }: { rondas: RondaAdmin[] }) {
     { label: "Rondas abiertas", valor: conteo.abiertas },
     { label: "Solicitudes por responder", valor: conteo.pendientes },
     { label: "Confirmadas por jugar", valor: conteo.confirmadas },
+    { label: "Sin marcar como jugadas", valor: conteo.sinMarcar },
     { label: "Jugadas", valor: conteo.jugadas },
     { label: "Solicitudes canceladas", valor: conteo.canceladas },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {tarjetas.map((t) => (
           <Card key={t.label} className="py-3">
             <p className="text-2xl font-semibold text-swf-verde">{t.valor}</p>
@@ -269,7 +275,7 @@ export function TablaRondas({ rondas }: { rondas: RondaAdmin[] }) {
                               {s.invitado}
                             </Link>
                             <Badge tone={e.tone}>{e.label}</Badge>
-                            {s.estado === "aprobado" && s.fecha && s.fecha < hoy ? (
+                            {faltaMarcar(s) ? (
                               <Badge tone="danger">falta marcar jugada</Badge>
                             ) : null}
                             {r.flexible && s.fecha ? (
