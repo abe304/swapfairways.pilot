@@ -44,3 +44,6 @@ next-env.d.ts
 
 # reporte de la simulación E2E
 sim-report.json
+
+# Contactos de clubes (datos personales): el repo es público, no subir.
+docs/contactos-clubes.xlsx

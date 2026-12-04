@@ -32,6 +32,7 @@ import {
   type Correo,
 } from "./plantillas";
 import { sinCorreos } from "./excluidos";
+import { anotarFalla } from "./alertas";
 
 const REMITENTE = "Abraham de SwapFairways";
 export type { Db as DbCorreos };
@@ -66,22 +67,29 @@ const registroDemo: Set<string> =
   ((globalThis as Record<string, unknown>).__swfCorreosDemo as Set<string>) ??
   ((globalThis as Record<string, unknown>).__swfCorreosDemo = new Set<string>());
 
-async function apartar(cliente: Db, userId: string, tipo: TipoCorreo, referencia: string) {
+async function apartar(
+  cliente: Db,
+  userId: string,
+  tipo: TipoCorreo,
+  referencia: string,
+): Promise<"ok" | "duplicado" | "error"> {
   if (MOCK_MODE) {
     const llave = `${userId}|${tipo}|${referencia}`;
-    if (registroDemo.has(llave)) return false;
+    if (registroDemo.has(llave)) return "duplicado";
     registroDemo.add(llave);
-    return true;
+    return "ok";
   }
   const { error } = await cliente
     .from("correos_enviados")
     .insert({ user_id: userId, tipo, referencia });
-  if (!error) return true;
-  // 23505 = ya existía: ese correo ya se mandó. Cualquier otro error (p. ej.
-  // la tabla no existe todavía) también detiene el envío: mejor no mandar
-  // que mandar el mismo correo todos los días.
-  if (error.code !== "23505") console.error("[correos] No se pudo registrar el envío:", error);
-  return false;
+  if (!error) return "ok";
+  // 23505 = ya existía: ese correo ya se mandó.
+  if (error.code === "23505") return "duplicado";
+  // Cualquier otro error (la tabla no existe, la clave de Supabase está mal…)
+  // detiene el envío —mejor no mandar que repetir el mismo correo cada día—
+  // pero cuenta como FALLA, no como "ya enviado": así llega la alerta.
+  anotarFalla(`${tipo}: no se pudo registrar el envío en correos_enviados (${error.code ?? "?"} ${error.message})`);
+  return "error";
 }
 
 async function liberar(cliente: Db, userId: string, tipo: TipoCorreo, referencia: string) {
@@ -113,7 +121,9 @@ export async function enviarUnaVez(
 ): Promise<ResultadoEnvio> {
   const referencia = args.referencia ?? "";
   if (sinCorreos(args.userId)) return "sin_correo";
-  if (!(await apartar(cliente, args.userId, args.tipo, referencia))) return "ya_enviado";
+  const apartado = await apartar(cliente, args.userId, args.tipo, referencia);
+  if (apartado === "duplicado") return "ya_enviado";
+  if (apartado === "error") return "fallo";
 
   const to = args.to ?? (await emailDe(args.userId));
   if (!to) {
@@ -124,6 +134,7 @@ export async function enviarUnaVez(
   const res = await sendEmail({ to, ...args.correo, fromName: REMITENTE, headers: args.headers });
   if (!res.ok) {
     await liberar(cliente, args.userId, args.tipo, referencia);
+    anotarFalla(`${args.tipo}: Resend no aceptó el correo (${res.error})`);
     return "fallo";
   }
   return "enviado";
@@ -249,7 +260,7 @@ export async function revisionDiaria(sitio: string) {
   try {
     await revisarSeguimiento(cliente, sitio, solicitudes, contar);
   } catch (err) {
-    console.error("[correos] Falló la revisión de seguimiento (S0–S3):", err);
+    anotarFalla(`Falló la revisión de seguimiento (S0–S3): ${err instanceof Error ? err.message : String(err)}`);
   }
 
   if (solicitudes.length === 0) return { hoy, resumen };
@@ -590,4 +601,76 @@ async function revisarSeguimiento(cliente: Db, sitio: string, solicitudes: Fila[
       }),
     );
   }
+}
+
+// ============================================================
+// Chequeo de salud (lo usa la alerta diaria)
+// ============================================================
+// T1 y T2 salen en el momento y no se reintentan: si fallan, nadie lo nota.
+// Aquí se buscan registros y primeras ofertas de las últimas ~24 h que no
+// tengan su correo registrado. Devuelve un texto por problema encontrado.
+export async function revisarSalud(): Promise<string[]> {
+  const cliente = await db();
+  const desde = new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString();
+  // Margen de 15 min: lo recién creado puede seguir enviándose.
+  const hasta = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const problemas: string[] = [];
+
+  const { data: nuevosRaw, error: errNuevos } = await cliente
+    .from("profiles")
+    .select("id, nombre, created_at")
+    .gte("created_at", desde);
+  const { data: bonosRaw, error: errBonos } = await cliente
+    .from("credit_transactions")
+    .select("user_id, nota, created_at")
+    .eq("tipo", "bienvenida")
+    .gte("created_at", desde);
+  if (errNuevos || errBonos) {
+    return [`No se pudo hacer el chequeo de salud: ${(errNuevos ?? errBonos)!.message}`];
+  }
+
+  const enRango = (f: string) => f <= hasta;
+  const nuevos = ((nuevosRaw ?? []) as Fila[]).filter(
+    (p) => enRango(p.created_at as string) && !sinCorreos(p.id as string),
+  );
+  // Solo los bonos que da la 0021 al publicar la primera oferta.
+  const bonos = ((bonosRaw ?? []) as Fila[]).filter(
+    (b) =>
+      enRango(b.created_at as string) &&
+      String(b.nota ?? "").includes("primera oferta") &&
+      !sinCorreos(b.user_id as string),
+  );
+  const ids = [...new Set([...nuevos.map((p) => p.id as string), ...bonos.map((b) => b.user_id as string)])];
+  if (ids.length === 0) return problemas;
+
+  let registrados: Set<string>;
+  if (MOCK_MODE) {
+    registrados = new Set([...registroDemo].map((k) => k.split("|").slice(0, 2).join("|")));
+  } else {
+    const { data, error } = await cliente
+      .from("correos_enviados")
+      .select("user_id, tipo")
+      .in("user_id", ids)
+      .in("tipo", ["T1", "T2"]);
+    if (error) return [`No se pudo leer correos_enviados para el chequeo de salud: ${error.message}`];
+    registrados = new Set((data ?? []).map((r) => `${r.user_id}|${r.tipo}`));
+  }
+
+  const { data: perfiles } = await cliente.from("profiles").select("id, nombre").in("id", ids);
+  const nombre = (id: string) =>
+    ((perfiles ?? []) as Fila[]).find((p) => p.id === id)?.nombre as string | undefined ?? "un socio";
+
+  const sinT1 = nuevos.filter((p) => !registrados.has(`${p.id}|T1`)).map((p) => nombre(p.id as string));
+  const sinT2 = bonos.filter((b) => !registrados.has(`${b.user_id}|T2`)).map((b) => nombre(b.user_id as string));
+  if (sinT1.length) {
+    problemas.push(
+      `${sinT1.length === 1 ? "1 socio se registró" : `${sinT1.length} socios se registraron`} en las últimas 24 h y no ${sinT1.length === 1 ? "recibió" : "recibieron"} la bienvenida (T1): ${sinT1.join(", ")}.`,
+    );
+  }
+  if (sinT2.length) {
+    problemas.push(
+      `${sinT2.length === 1 ? "1 socio publicó" : `${sinT2.length} socios publicaron`} su primera oferta y no ${sinT2.length === 1 ? "recibió" : "recibieron"} el aviso de créditos (T2): ${sinT2.join(", ")}.`,
+    );
+  }
+  return problemas;
 }

@@ -276,5 +276,15 @@ No pasan por la revisión diaria; salen en cuanto ocurre la acción.
 - **Baja:** los S llevan al pie "Dejar de recibirlos" y los encabezados `List-Unsubscribe` (botón de baja de Gmail/Apple Mail). El enlace va firmado con `CORREOS_SECRET` o, si no existe, `CRON_SECRET`; no pide sesión. Guarda `profiles.correos_seguimiento = false` (migración 0023). La columna no está entre las que el usuario puede editar: solo la cambia el servidor. Los T1–T8 siguen llegando.
 - **Si falta la migración 0023**, los S no salen (se registra el error) y T4–T8 siguen normales.
 
+## Alerta cuando algo falla (2026-12-03)
+- **Qué hace:** la revisión diaria (8:00 am) junta lo que falló ese día y además revisa que todos los registros y primeras ofertas de las últimas ~24 h tengan su T1 y T2. Si encuentra algo, manda **una sola alerta** a `NEXT_PUBLIC_CONTACT_EMAIL`, con remitente "Alertas SwapFairways".
+- **Qué cuenta como falla:**
+  - Resend no aceptó un correo.
+  - No se pudo registrar el envío en `correos_enviados`. Así fue la caída del 19–25 nov, que antes se contaba como "ya enviado".
+  - Se cayó la parte de seguimiento o la del equipo.
+  - Se detuvo toda la revisión.
+- **Reintentos:** los correos que fallan se reintentan solos al día siguiente, salvo T1 y T2, que hay que mandar a mano. La alerta lo dice.
+- **Límite:** si lo que falla es Resend, la alerta tampoco sale. Queda en Vercel → Logs como `[ALERTA correos]`.
+
 ## Pendiente
 - T6, T9 y S4.
