@@ -9,7 +9,9 @@ import {
   formatFecha,
   formatHora,
   formatMoneda,
+  hoyMexico,
   mapsUrl,
+  momentoSalida,
   nombreConHc,
   normalizarTexto,
 } from "@/lib/utils";
@@ -45,15 +47,20 @@ function OfferCard({ offer }: { offer: OfferRow }) {
   const club = offer.clubs;
   const host = offer.profiles;
   const cuposLibres = offer.pases_disponibles - offer.pases_confirmados;
+  const enCurso = momentoSalida(offer) === "en_curso";
   return (
     <Card className="h-full transition-shadow hover:shadow-md">
       <Link href={`/ofertas/${offer.id}`}>
         <div className="mb-2 flex items-center justify-between">
           <h2 className="font-semibold text-swf-verde">{club?.nombre}</h2>
-          <Badge tone={cuposLibres > 0 ? "success" : "warning"}>
-            {cuposLibres} pase{cuposLibres === 1 ? "" : "s"} libre
-            {cuposLibres === 1 ? "" : "s"}
-          </Badge>
+          {enCurso ? (
+            <Badge tone="warning">En curso</Badge>
+          ) : (
+            <Badge tone={cuposLibres > 0 ? "success" : "warning"}>
+              {cuposLibres} pase{cuposLibres === 1 ? "" : "s"} libre
+              {cuposLibres === 1 ? "" : "s"}
+            </Badge>
+          )}
         </div>
         <p className="text-sm text-swf-verde/70">
           {offer.fecha_flexible || !offer.fecha || !offer.hora
@@ -125,7 +132,7 @@ export default async function OfertasPage({
     .select(OFFER_LIST_SELECT)
     .eq("estado", "activa")
     .eq("fecha_flexible", false)
-    .gte("fecha", new Date().toISOString().slice(0, 10))
+    .gte("fecha", hoyMexico())
     .order("fecha", { ascending: true });
   if (club_id) fixedQuery = fixedQuery.eq("club_id", club_id);
   if (clubIdsPorTexto) fixedQuery = fixedQuery.in("club_id", clubIdsPorTexto);
@@ -150,7 +157,8 @@ export default async function OfertasPage({
     ((rows as OfferRow[] | null) ?? []).filter(
       (o) => o.pases_disponibles - o.pases_confirmados >= pasesMin,
     );
-  const offers = conCupo(offersRaw);
+  // Las salidas que empezaron hace más de 15 min ya no se ofrecen.
+  const offers = conCupo(offersRaw).filter((o) => momentoSalida(o) !== "pasada");
   const flexOffers = conCupo(flexRaw);
   const hayFiltros = !!(club_id || fecha || busqueda || pasesMin);
   if (offersError) console.error("[ofertas] Error cargando ofertas:", offersError);

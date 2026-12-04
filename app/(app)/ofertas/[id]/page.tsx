@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireProfile } from "@/lib/auth";
 import { Card, Badge } from "@/components/ui/Card";
 import { LinkButton } from "@/components/ui/Button";
-import { formatFecha, formatHora, formatMoneda, mapsUrl } from "@/lib/utils";
+import { formatFecha, formatHora, formatMoneda, mapsUrl, momentoSalida } from "@/lib/utils";
 import { RequestButton } from "./RequestButton";
 import { AdministrarOferta } from "./AdministrarOferta";
 import { docTipoLabel } from "@/lib/clubes";
@@ -113,6 +113,8 @@ export default async function OfertaDetallePage({
 
   const isHost = offer.host_id === profile.id;
   const cuposLibres = offer.pases_disponibles - offer.pases_confirmados;
+  // Salida con fecha fija que ya empezó: "En curso" 15 min y luego ya no se ofrece.
+  const momento = momentoSalida(offer);
   const proponerFecha = offer.fecha_flexible || !offer.fecha || !offer.hora;
   const creditosFijos = creditosRonda(club, proponerFecha ? null : offer.fecha, proponerFecha ? null : offer.hora);
   const extraFinDeSemana = proponerFecha && (club?.nivel === "premium" || club?.nivel === "gold");
@@ -192,9 +194,11 @@ export default async function OfertaDetallePage({
               </a>
             ) : null}
           </div>
-          <Badge tone={offer.estado === "activa" ? "success" : "default"}>
-            {offer.estado}
-          </Badge>
+          {momento === "futura" ? (
+            <Badge tone={offer.estado === "activa" ? "success" : "default"}>{offer.estado}</Badge>
+          ) : (
+            <Badge tone="warning">{momento === "en_curso" ? "En curso" : "Ya se jugó"}</Badge>
+          )}
         </div>
         <p className="text-lg text-swf-verde">
           {myRequest && ronda.fecha && ["pendiente", "aprobado", "jugado"].includes(myRequest.estado) ? (
@@ -451,6 +455,12 @@ export default async function OfertaDetallePage({
               </>
             ) : null}
           </div>
+        ) : momento !== "futura" ? (
+          <p className="text-sm text-swf-verde/60">
+            {momento === "en_curso"
+              ? "Esta salida ya está empezando; ya no se puede solicitar."
+              : "Esta salida ya se jugó."}
+          </p>
         ) : cuposLibres > 0 && offer.estado === "activa" && !yaPublico ? (
           <div className="rounded-md bg-swf-dorado/15 px-4 py-3 text-sm text-swf-verde">
             <p className="font-medium">Primero publica una ronda en tu club</p>

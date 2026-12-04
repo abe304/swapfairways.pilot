@@ -8,7 +8,7 @@ import { ClubPhoto } from "@/components/ClubPhoto";
 import { Badge, Card } from "@/components/ui/Card";
 import { LinkButton } from "@/components/ui/Button";
 import { docTipoLabel } from "@/lib/clubes";
-import { formatFecha, formatHora, mapsUrl, ubicacion } from "@/lib/utils";
+import { formatFecha, formatHora, mapsUrl, momentoSalida, ubicacion } from "@/lib/utils";
 import type { Club, ClubDocumento } from "@/lib/supabase/types";
 
 type OfertaClub = {
@@ -41,9 +41,8 @@ export default async function ClubPage({ params }: { params: Promise<{ id: strin
     .eq("club_id", id)
     .eq("estado", "activa")
     .order("fecha", { ascending: true });
-  const hoy = new Date().toISOString().slice(0, 10);
   const ofertas = ((ofertasData as unknown as OfertaClub[] | null) ?? []).filter(
-    (o) => o.fecha_flexible || (o.fecha ?? "") >= hoy,
+    (o) => momentoSalida(o) !== "pasada",
   );
 
   const reglas = [
@@ -175,8 +174,10 @@ export default async function ClubPage({ params }: { params: Promise<{ id: strin
                         : `${formatFecha(o.fecha)} · ${formatHora(o.hora)}`}
                     </p>
                     <p className="mt-1 text-xs text-swf-verde/60">
-                      Anfitrión: {o.profiles?.nombre ?? "Socio"} · {libres} pase
-                      {libres === 1 ? "" : "s"} libre{libres === 1 ? "" : "s"}
+                      Anfitrión: {o.profiles?.nombre ?? "Socio"} ·{" "}
+                      {momentoSalida(o) === "en_curso"
+                        ? "En curso"
+                        : `${libres} pase${libres === 1 ? "" : "s"} libre${libres === 1 ? "" : "s"}`}
                     </p>
                   </Card>
                 </Link>

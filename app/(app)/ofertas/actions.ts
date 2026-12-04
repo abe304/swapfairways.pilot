@@ -8,6 +8,7 @@ import { avisarNuevaSolicitud } from "@/lib/rondas";
 import { insertOffers, parseCostos, totalCostos } from "@/lib/offers";
 import { enviarCreditosActivados } from "@/lib/correos/enviar";
 import { getSiteUrl } from "@/lib/site";
+import { momentoSalida } from "@/lib/utils";
 import { invitadoPagaGreenFee, type ClubAcceso, type GreenFeePaga } from "@/lib/niveles";
 
 // Fecha de hoy en hora del centro de México (UTC-6, sin horario de verano):
@@ -159,6 +160,18 @@ export async function createOffer(_prevState: unknown, formData: FormData) {
 export async function solicitarUnion(offerId: string, fecha?: string, hora?: string) {
   await requireProfile();
   const supabase = await createClient();
+  // Una salida que ya empezó no se puede solicitar (se muestra "En curso").
+  const { data: oferta } = await supabase
+    .from("tee_time_offers")
+    .select("fecha, hora, fecha_flexible")
+    .eq("id", offerId)
+    .single();
+  if (oferta && momentoSalida(oferta) !== "futura") {
+    return { error: "Esta salida ya empezó; ya no se puede solicitar." };
+  }
+  if (fecha && hora && momentoSalida({ fecha, hora }) !== "futura") {
+    return { error: "Esa fecha y hora ya pasaron. Propón otra." };
+  }
   const { data, error } = await supabase.rpc("create_join_request", {
     p_offer_id: offerId,
     ...(fecha ? { p_fecha: fecha } : {}),

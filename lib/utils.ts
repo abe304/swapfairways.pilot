@@ -69,3 +69,27 @@ export function ubicacion(ciudad: string | null | undefined, estado: string | nu
   const partes = [ciudad, estado].filter((p): p is string => !!p);
   return partes.filter((p, i) => partes.indexOf(p) === i).join(", ");
 }
+
+/** Minutos que una ronda se muestra "En curso" después de su hora de salida. */
+export const MINUTOS_EN_CURSO = 15;
+
+/** "Hoy" en el centro de México (UTC-6, sin horario de verano). */
+export function hoyMexico() {
+  return new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * Momento de una salida con fecha fija respecto a ahora:
+ * - "futura": todavía no empieza.
+ * - "en_curso": empezó hace menos de 15 min; se muestra con aviso.
+ * - "pasada": ya no se ofrece (más de 15 min, o un día anterior si no tiene hora).
+ * Las rondas sin fecha fija siempre son "futura".
+ */
+export function momentoSalida(o: { fecha: string | null; hora: string | null; fecha_flexible?: boolean }) {
+  if (o.fecha_flexible || !o.fecha) return "futura" as const;
+  if (!o.hora) return o.fecha < hoyMexico() ? ("pasada" as const) : ("futura" as const);
+  const inicio = new Date(`${o.fecha}T${o.hora.slice(0, 5)}:00-06:00`).getTime();
+  const minutos = (Date.now() - inicio) / 60000;
+  if (minutos < 0) return "futura" as const;
+  return minutos < MINUTOS_EN_CURSO ? ("en_curso" as const) : ("pasada" as const);
+}
