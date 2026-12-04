@@ -11,6 +11,7 @@ import { Card, Badge } from "@/components/ui/Card";
 import { LinkButton } from "@/components/ui/Button";
 import { formatFecha, formatHora, formatMoneda, mapsUrl } from "@/lib/utils";
 import { RequestButton } from "./RequestButton";
+import { AdministrarOferta } from "./AdministrarOferta";
 import { docTipoLabel } from "@/lib/clubes";
 import { OFFER_DETAIL_SELECT } from "@/lib/queries";
 import { COSTO_CONCEPTOS, parteInvitado, totalCostos, type Costos, type CostoKey } from "@/lib/offers";
@@ -143,6 +144,17 @@ export default async function OfertaDetallePage({
   const costoCreditos = myRequest ? Number(myRequest.creditos_cobrados) : creditosFijos.invitado;
   const creditosHost = creditosFijos.anfitrion;
   const puedeSolicitar = !myRequest || ["rechazado", "cancelado"].includes(myRequest.estado);
+
+  // ¿Alguien ya pidió la ronda? Mientras no, el anfitrión puede cancelarla o
+  // cambiarle el horario (0029).
+  const { data: solicitudesActivas } = isHost
+    ? await supabase
+        .from("requests")
+        .select("id")
+        .eq("offer_id", id)
+        .in("estado", ["pendiente", "contrapropuesta", "aprobado", "jugado"])
+    : { data: [] };
+  const hostPuedeEditar = isHost && offer.estado === "activa" && (solicitudesActivas ?? []).length === 0;
 
   const detallesLiberados = isHost || ["aprobado", "jugado"].includes(myRequest?.estado ?? "");
 
@@ -376,9 +388,25 @@ export default async function OfertaDetallePage({
       </Card>
 
       <Card>
-        {isHost ? (
+        {isHost && offer.estado === "cancelada" ? (
+          <p className="text-sm text-swf-verde/70">Cancelaste esta ronda. Ya no aparece para los demás socios.</p>
+        ) : isHost && hostPuedeEditar ? (
+          <div className="space-y-3 text-sm text-swf-verde/70">
+            <p>Esta es tu oferta. Todavía nadie la ha pedido, así que puedes cambiarle el horario o cancelarla.</p>
+            <AdministrarOferta
+              offerId={offer.id}
+              fechaFlexible={offer.fecha_flexible}
+              fecha={offer.fecha}
+              hora={offer.hora}
+              alCancelar="/mis-rondas"
+            />
+          </div>
+        ) : isHost ? (
           <div className="text-sm text-swf-verde/70">
-            <p className="mb-3">Esta es tu oferta. Administra las solicitudes recibidas en:</p>
+            <p className="mb-3">
+              Esta es tu oferta. Como ya tiene solicitudes, no se puede cancelar ni cambiar de horario.
+              Administra las solicitudes en:
+            </p>
             <LinkButton href="/mis-rondas" variant="secondary">
               Ir a Mis rondas
             </LinkButton>

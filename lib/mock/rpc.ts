@@ -239,6 +239,45 @@ export function elegir_fecha(currentUserId: string, args: { p_request_id: string
   return { data: request };
 }
 
+// Réplica de la 0029: el anfitrión cancela o cambia el horario de su ronda
+// mientras nadie la haya pedido.
+function ofertaTieneSolicitudes(offerId: string) {
+  return store.requests.some(
+    (r) => r.offer_id === offerId && ["pendiente", "contrapropuesta", "aprobado", "jugado"].includes(r.estado as string),
+  );
+}
+
+export function cancelar_oferta(currentUserId: string, args: { p_offer_id: string }): RpcResult {
+  const offer = findOffer(args.p_offer_id);
+  if (!offer) return { error: "Oferta no encontrada" };
+  if (offer.host_id !== currentUserId) return { error: "Solo el anfitrión puede cancelar esta ronda" };
+  if (offer.estado !== "activa") return { error: "Esta ronda ya no está activa" };
+  if (ofertaTieneSolicitudes(offer.id as string)) {
+    return { error: "Esta ronda ya tiene solicitudes: primero respóndelas o cancélalas desde Mis rondas." };
+  }
+  offer.estado = "cancelada";
+  return { data: offer };
+}
+
+export function cambiar_horario_oferta(
+  currentUserId: string,
+  args: { p_offer_id: string; p_fecha: string; p_hora: string },
+): RpcResult {
+  const offer = findOffer(args.p_offer_id);
+  if (!offer) return { error: "Oferta no encontrada" };
+  if (offer.host_id !== currentUserId) return { error: "Solo el anfitrión puede cambiar esta ronda" };
+  if (offer.estado !== "activa") return { error: "Esta ronda ya no está activa" };
+  if (offer.fecha_flexible) return { error: "Esta ronda tiene fecha flexible: la fecha se acuerda con cada invitado." };
+  if (ofertaTieneSolicitudes(offer.id as string)) {
+    return { error: "Esta ronda ya tiene solicitudes: ya no se puede cambiar el horario." };
+  }
+  if (!args.p_fecha || !args.p_hora) return { error: "Elige fecha y hora." };
+  if (args.p_fecha < hoyMx()) return { error: "La fecha no puede ser anterior a hoy." };
+  offer.fecha = args.p_fecha;
+  offer.hora = args.p_hora.slice(0, 5);
+  return { data: offer };
+}
+
 export function cancel_request(currentUserId: string, args: { p_request_id: string }): RpcResult {
   const request = findRequest(args.p_request_id);
   if (!request) return { error: "Solicitud no encontrada" };
@@ -320,6 +359,8 @@ export const RPC_FUNCTIONS: Record<
   proponer_fechas: proponer_fechas as (currentUserId: string, args: Record<string, string>) => RpcResult,
   elegir_fecha: elegir_fecha as unknown as (currentUserId: string, args: Record<string, string>) => RpcResult,
   cancel_request: cancel_request as (currentUserId: string, args: Record<string, string>) => RpcResult,
+  cancelar_oferta: cancelar_oferta as (currentUserId: string, args: Record<string, string>) => RpcResult,
+  cambiar_horario_oferta: cambiar_horario_oferta as (currentUserId: string, args: Record<string, string>) => RpcResult,
 };
 
 // Despacho común para cualquier cliente mock (con cookies en la app, o fijo

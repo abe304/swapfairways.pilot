@@ -630,6 +630,14 @@ export interface Database {
         Args: { p_request_id: string };
         Returns: Request;
       };
+      cancelar_oferta: {
+        Args: { p_offer_id: string };
+        Returns: TeeTimeOffer;
+      };
+      cambiar_horario_oferta: {
+        Args: { p_offer_id: string; p_fecha: string; p_hora: string };
+        Returns: TeeTimeOffer;
+      };
       approve_request: {
         Args: { p_request_id: string };
         Returns: Request;

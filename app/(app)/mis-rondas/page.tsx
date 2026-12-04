@@ -9,6 +9,7 @@ import { ActionButton } from "./ActionButton";
 import { ProponerFechas } from "./ProponerFechas";
 import { ElegirFecha } from "./ElegirFecha";
 import { CancelarRonda } from "./CancelarRonda";
+import { AdministrarOferta } from "../ofertas/[id]/AdministrarOferta";
 import { avisoAlCancelar, fechaDeRonda, fechaHoraLabel } from "@/lib/rondas";
 import { creditosRonda, formatCreditos, type ClubAcceso, type ClubNivel } from "@/lib/niveles";
 
@@ -27,6 +28,7 @@ type HostedOffer = {
   fecha: string | null;
   hora: string | null;
   fecha_flexible: boolean;
+  estado: string;
   pases_disponibles: number;
   pases_confirmados: number;
   clubs: { nombre: string } | null;
@@ -54,6 +56,9 @@ type GuestRequest = CamposRonda & {
     profiles: { nombre: string; handicap_manual: number | null } | null;
   } | null;
 };
+
+// Con alguna de estas solicitudes la ronda ya no se puede cancelar ni cambiar.
+const ESTADOS_QUE_BLOQUEAN = ["pendiente", "contrapropuesta", "aprobado", "jugado"];
 
 function offerFechaLabel(offer: { fecha: string | null; hora: string | null; fecha_flexible: boolean }) {
   if (offer.fecha_flexible || !offer.fecha || !offer.hora) return "Fecha a coordinar";
@@ -101,7 +106,10 @@ export default async function MisRondasPage({
     .select(HOSTED_OFFERS_SELECT)
     .eq("host_id", profile.id)
     .order("fecha", { ascending: true });
-  const hostedOffers = (hostedOffersRaw ?? []) as unknown as HostedOffer[];
+  // Las rondas que el anfitrión canceló ya no se muestran.
+  const hostedOffers = ((hostedOffersRaw ?? []) as unknown as HostedOffer[]).filter(
+    (o) => o.estado !== "cancelada",
+  );
 
   const { data: myRequestsRaw } = await supabase
     .from("requests")
@@ -187,6 +195,18 @@ export default async function MisRondasPage({
                       </p>
                     </div>
                   </div>
+
+                  {/* Mientras nadie la pida, se puede cancelar o cambiar de horario (0029). */}
+                  {offer.estado === "activa" && !offer.requests.some((r) => ESTADOS_QUE_BLOQUEAN.includes(r.estado)) ? (
+                    <div className="mb-3">
+                      <AdministrarOferta
+                        offerId={offer.id}
+                        fechaFlexible={offer.fecha_flexible}
+                        fecha={offer.fecha}
+                        hora={offer.hora}
+                      />
+                    </div>
+                  ) : null}
 
                   {offer.requests.length === 0 ? (
                     <p className="text-sm text-swf-verde/50">Sin solicitudes todavía.</p>

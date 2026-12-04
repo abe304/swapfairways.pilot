@@ -181,3 +181,37 @@ export async function solicitarUnion(offerId: string, fecha?: string, hora?: str
 
   return { success: true };
 }
+
+// ---------- El anfitrión cancela o cambia el horario de su ronda ----------
+// Las reglas (solo el anfitrión, ronda activa, nadie la ha pedido, fecha no
+// pasada) viven en la base: migración 0029.
+
+export async function cancelarOferta(offerId: string): Promise<{ error?: string; success?: boolean }> {
+  await requireProfile();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("cancelar_oferta", { p_offer_id: offerId });
+  revalidatePath("/ofertas", "layout");
+  revalidatePath("/mis-rondas");
+  if (error) return { error: error.message };
+  return { success: true };
+}
+
+export async function cambiarHorarioOferta(
+  offerId: string,
+  fecha: string,
+  hora: string,
+): Promise<{ error?: string; success?: boolean }> {
+  await requireProfile();
+  if (!fecha || !hora) return { error: "Elige fecha y hora." };
+  if (fecha < hoyEnMexico()) return { error: "La fecha no puede ser anterior a hoy." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("cambiar_horario_oferta", {
+    p_offer_id: offerId,
+    p_fecha: fecha,
+    p_hora: hora,
+  });
+  revalidatePath("/ofertas", "layout");
+  revalidatePath("/mis-rondas");
+  if (error) return { error: error.message };
+  return { success: true };
+}
