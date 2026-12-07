@@ -12,7 +12,7 @@ export default async function AdminPage() {
     await Promise.all([
       supabase.from("clubs").select("id, foto_url"),
       supabase.from("club_documentos").select("club_id"),
-      supabase.from("profiles").select("id, invitado_por, referido_pagado"),
+      supabase.from("profiles").select("id, invitado_por, referido_pagado, ghin_id, ghin_estado"),
       supabase.from("codigos_invitacion").select("codigo, usos, usos_maximos, activo").eq("tipo", "fundador"),
       supabase.from("app_settings").select("value").eq("key", "invite_required").maybeSingle(),
       supabase.from("lista_espera").select("estado"),
@@ -44,6 +44,11 @@ export default async function AdminPage() {
       href: "/admin/rondas",
       titulo: "Rondas",
       detalle: `${rondas?.length ?? 0} publicadas · ${porResponder} solicitudes por responder · ${confirmadas} confirmadas · ${jugadas} jugadas · fecha, campo, anfitrión e invitados · descargable a Excel`,
+    },
+    {
+      href: "/admin/ghin",
+      titulo: "Verificación de GHIN",
+      detalle: `${(perfiles ?? []).filter((p) => p.ghin_estado === "verificado").length} de ${(perfiles ?? []).filter((p) => p.ghin_id).length} socios con GHIN verificados · revisión los lunes · verificar a mano`,
     },
     {
       href: "/admin/clubes",

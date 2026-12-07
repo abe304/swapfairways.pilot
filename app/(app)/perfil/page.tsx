@@ -3,6 +3,8 @@ import { requireProfile } from "@/lib/auth";
 import { ProfileForm } from "./ProfileForm";
 import { Card } from "@/components/ui/Card";
 import { InviteCard } from "./InviteCard";
+import { HandicapGhin } from "@/components/HandicapGhin";
+import { ESTADO_GHIN } from "@/lib/ghin/formato";
 import type { Club } from "@/lib/supabase/types";
 
 export default async function PerfilPage({
@@ -46,6 +48,19 @@ export default async function PerfilPage({
       ) : null}
       <h1 className="mb-6 text-2xl font-semibold text-swf-verde">Tu perfil</h1>
       <InviteCard profileId={profile.id} />
+      <Card className="mb-6">
+        <h2 className="text-sm font-semibold text-swf-verde">Tu handicap</h2>
+        <HandicapGhin profile={profile} />
+        <p className="mt-2 text-xs text-swf-verde/60">
+          {!profile.ghin_id
+            ? "Captura tu GHIN abajo para que podamos verificarlo. Sin GHIN se muestra el handicap que escribas."
+            : profile.ghin_estado === "verificado"
+              ? "Tu GHIN coincide con las listas públicas de handicap. Lo revisamos cada lunes."
+              : profile.ghin_estado === "no_encontrado" || profile.ghin_estado === "no_coincide"
+                ? `${ESTADO_GHIN[profile.ghin_estado]}. Por ahora se muestra el handicap que capturaste; si crees que es un error, escríbenos.`
+                : "Revisamos los GHIN cada lunes. Mientras tanto se muestra el handicap que capturaste."}
+        </p>
+      </Card>
       <ProfileForm
         profile={profile}
         clubs={clubs ?? []}

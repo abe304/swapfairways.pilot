@@ -47,6 +47,7 @@ const TABLE_DEFAULTS: Partial<Record<MockTable, MockRow>> = {
   equipo_directrices: { activa: true, rol: null },
   agente_corridas: { estado: "corriendo", origen: "cron" },
   agente_acciones: { estado: "pendiente" },
+  ghin_corridas: { estado: "corriendo", origen: "cron" },
 };
 
 const UPSERT_KEY: Partial<Record<MockTable, string>> = {
@@ -54,6 +55,7 @@ const UPSERT_KEY: Partial<Record<MockTable, string>> = {
   app_settings: "key",
   equipo_miembros: "profile_id",
   equipo_metas: "rol",
+  ghin_jugadores: "ghin",
 };
 
 function splitTopLevel(input: string): string[] {
@@ -310,7 +312,18 @@ export class MockQueryBuilder implements PromiseLike<MockResult<unknown>> {
 
     if (this.mode === "update") {
       const targets = table.filter((r) => this.matches(r));
-      targets.forEach((r) => Object.assign(r, this.payload));
+      targets.forEach((r) => {
+        // Igual que el trigger profiles_reiniciar_ghin (0030): si cambia el
+        // GHIN, se pierde la verificación.
+        const p = this.payload as MockRow;
+        if (this.table === "profiles" && "ghin_id" in p && (p.ghin_id ?? null) !== (r.ghin_id ?? null)) {
+          Object.assign(r, {
+            ghin_estado: "pendiente", ghin_fuente: null, handicap_verificado: null,
+            ghin_verificado_at: null, ghin_revisado_at: null,
+          });
+        }
+        Object.assign(r, p);
+      });
       return this.finish(targets);
     }
 

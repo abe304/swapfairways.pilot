@@ -46,8 +46,38 @@ export type Profile = {
   referido_pagado: boolean;
   /** Recibe los correos de seguimiento S1–S4 (migración 0023). */
   correos_seguimiento?: boolean;
+  /** Verificación de GHIN (migración 0030). Solo los cambia el servidor. */
+  ghin_estado?: GhinEstado;
+  ghin_fuente?: GhinFuente | null;
+  handicap_verificado?: number | null;
+  ghin_verificado_at?: string | null;
+  ghin_revisado_at?: string | null;
   created_at: string;
 }
+
+export type GhinEstado = "pendiente" | "verificado" | "no_encontrado" | "no_coincide";
+export type GhinFuente = "dgt" | "admin";
+
+export type GhinJugador = {
+  ghin: string;
+  nombre: string;
+  club: string | null;
+  handicap_index: number | null;
+  categoria: string | null;
+  fuente: string;
+  asociacion: string | null;
+  visto_at: string;
+};
+
+export type GhinCorrida = {
+  id: string;
+  origen: "cron" | "manual";
+  estado: "corriendo" | "ok" | "error" | "apagada";
+  resumen: Record<string, unknown> | null;
+  error: string | null;
+  inicio: string;
+  fin: string | null;
+};
 
 export type CodigoInvitacionTipo = "usuario" | "fundador";
 
@@ -455,6 +485,18 @@ export interface Database {
         Row: EquipoDirectriz;
         Insert: Partial<EquipoDirectriz> & { texto: string };
         Update: Partial<EquipoDirectriz>;
+        Relationships: [];
+      };
+      ghin_jugadores: {
+        Row: GhinJugador;
+        Insert: Partial<GhinJugador> & { ghin: string; nombre: string };
+        Update: Partial<GhinJugador>;
+        Relationships: [];
+      };
+      ghin_corridas: {
+        Row: GhinCorrida;
+        Insert: Partial<GhinCorrida>;
+        Update: Partial<GhinCorrida>;
         Relationships: [];
       };
       agente_corridas: {

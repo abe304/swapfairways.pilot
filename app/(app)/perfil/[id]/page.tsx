@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { Card, Badge } from "@/components/ui/Card";
+import { HandicapGhin } from "@/components/HandicapGhin";
 
 export default async function PerfilPublicoPage({
   params,
@@ -62,14 +63,7 @@ export default async function PerfilPublicoPage({
                   {club.ciudad ? ` — ${club.ciudad}` : ""}
                 </p>
               ) : null}
-              {profile.handicap_manual !== null ? (
-                <p className="mt-1 text-sm text-swf-verde/70">
-                  Handicap: {profile.handicap_manual}
-                </p>
-              ) : null}
-              {profile.ghin_id ? (
-                <p className="text-sm text-swf-verde/70">GHIN: {profile.ghin_id}</p>
-              ) : null}
+              <HandicapGhin profile={profile} />
             </div>
           </div>
           {avgRating ? (
