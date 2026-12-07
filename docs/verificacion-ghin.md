@@ -55,7 +55,7 @@ Con la fuente encendida solo para esa corrida (`scripts/verificar-ghin.ts`, lee 
 - `fmg.org.mx/es/competencia/resultados?section_origin=jugadores`: archivo de campeonatos que enlaza a leaderboards de Golf Genius. Solo jugadores de campeonatos y **sin GHIN**. No se usa.
 - Conclusión: no hay una lista pública nacional con GHIN. Para socios fuera del Valle de México se usa la tarjeta GHIN.
 
-## Verificación con la tarjeta GHIN (migración 0032)
+## Verificación con la tarjeta GHIN (migración 0032, corrida el 2026-12-07)
 El socio sube desde `/perfil` una captura de su tarjeta de handicap USGA GHIN (la imagen se reduce en el navegador a JPEG de máximo 2000 px). Se guarda en el bucket privado `tarjetas-ghin` y en la tabla `ghin_tarjetas`.
 - **Lectura:** con IA vía AI Gateway (`TARJETAS_MODELO`, o el modelo de los agentes). Mientras AI Gateway no tenga créditos para Claude, la lectura falla y la tarjeta queda **en revisión**: un admin la ve en `/admin/ghin`, copia los datos y la evalúa con las mismas reglas.
 - **Reglas** (`evaluarTarjeta` en `lib/ghin/tarjetas.ts`): el nombre es compatible con el del perfil; el GHIN es el del perfil (si el socio no lo había puesto, se toma de la tarjeta); trae un handicap index válido; la fecha ("Current date") es de los últimos 30 días; tiene al menos 4 jugadas en los últimos 12 meses (se cuentan los meses del Score History); el GHIN no está verificado en otra cuenta.
