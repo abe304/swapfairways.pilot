@@ -20,9 +20,9 @@ export async function correrRevisionAhora(_prev: AccionState): Promise<AccionSta
 export async function verificar(_prev: AccionState, formData: FormData): Promise<AccionState> {
   await requireAdmin();
   const id = String(formData.get("id") ?? "");
-  const raw = String(formData.get("handicap") ?? "").trim().replace(",", ".");
-  const handicap = raw ? Number(raw) : null;
-  if (raw && (handicap === null || Number.isNaN(handicap) || handicap < -10 || handicap > 54)) {
+  const texto = String(formData.get("handicap") ?? "").trim().replace(",", ".");
+  const handicap = texto ? Number(texto) : null;
+  if (texto && (handicap === null || Number.isNaN(handicap) || handicap < -10 || handicap > 54)) {
     return { mensaje: "El handicap debe ser un número entre -10 y 54." };
   }
   const { error } = await verificarAMano(id, handicap);

@@ -22,7 +22,7 @@ export type JugadorFuente = {
   ghin: string;
   nombre: string;
   club: string | null;
-  handicapIndex: number | null;
+  indiceHandicap: number | null;
   categoria: string | null;
   asociacion: string;
 };
@@ -67,22 +67,22 @@ const DGT_ASOCIACIONES = [
 
 const LOTE = 500; // filas por petición
 const PAUSA_MS = 2000; // entre peticiones, para no saturar el sitio
-const TIMEOUT_MS = 30_000;
-const USER_AGENT =
+const LIMITE_ESPERA_MS = 30_000;
+const IDENTIFICACION =
   process.env.GHIN_USER_AGENT?.trim() || "Mozilla/5.0 (compatible; verificacion-ghin/1.0)";
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function postJson<T>(url: string, cuerpo: unknown): Promise<T> {
-  const res = await fetch(url, {
+async function pedirJson<T>(url: string, cuerpo: unknown): Promise<T> {
+  const respuesta = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json; charset=utf-8", "User-Agent": USER_AGENT },
+    headers: { "Content-Type": "application/json; charset=utf-8", "User-Agent": IDENTIFICACION },
     body: JSON.stringify(cuerpo),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(LIMITE_ESPERA_MS),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(`${url} respondió ${res.status}`);
-  return (await res.json()) as T;
+  if (!respuesta.ok) throw new Error(`${url} respondió ${respuesta.status}`);
+  return (await respuesta.json()) as T;
 }
 
 type FilaRanking = {
@@ -113,7 +113,7 @@ const fuenteDgt: FuenteGhin = {
         for (let inicio = 0; inicio < 20_000; inicio += LOTE) {
           if (!primera) await esperar(PAUSA_MS);
           primera = false;
-          const r = await postJson<{ Ranking?: FilaRanking[]; IsLastBatch?: boolean }>(url, {
+          const r = await pedirJson<{ Ranking?: FilaRanking[]; IsLastBatch?: boolean }>(url, {
             subdomain: asoc.subdominio,
             category: categoria,
             startRow: inicio,
@@ -127,7 +127,7 @@ const fuenteDgt: FuenteGhin = {
               ghin,
               nombre: f.GolferName.trim(),
               club: f.ClubName?.trim() || null,
-              handicapIndex: redondear(f.HandicapIndex),
+              indiceHandicap: redondear(f.HandicapIndex),
               categoria,
               asociacion: asoc.subdominio,
             });
@@ -141,7 +141,7 @@ const fuenteDgt: FuenteGhin = {
 
   async buscar(ghin) {
     for (const asoc of DGT_ASOCIACIONES) {
-      const r = await postJson<{
+      const r = await pedirJson<{
         Result?: { Name?: string; ProfileUrl?: string; ClubName?: string }[];
       }>(`https://${asoc.subdominio}.digitalgolftour.com/search-golfers`, {
         subdomain: asoc.subdominio,
@@ -149,13 +149,13 @@ const fuenteDgt: FuenteGhin = {
         startRow: 0,
         endRow: 10,
       });
-      const hit = (r.Result ?? []).find((x) => ghinDeUrl(x.ProfileUrl) === ghin);
-      if (hit?.Name) {
+      const encontrado = (r.Result ?? []).find((x) => ghinDeUrl(x.ProfileUrl) === ghin);
+      if (encontrado?.Name) {
         return {
           ghin,
-          nombre: hit.Name.trim(),
-          club: hit.ClubName?.trim() || null,
-          handicapIndex: null,
+          nombre: encontrado.Name.trim(),
+          club: encontrado.ClubName?.trim() || null,
+          indiceHandicap: null,
           categoria: null,
           asociacion: asoc.subdominio,
         };
@@ -173,12 +173,12 @@ export const PAUSA_BUSQUEDA_MS = PAUSA_MS;
 // 4123456) sale verificado con otro handicap; "Jorge López" aparece con un
 // nombre que no coincide si captura el GHIN 7000002.
 const JUGADORES_DEMO: JugadorFuente[] = [
-  { ghin: "4123456", nombre: "USUARIO DE PRUEBA", club: "CLUB DE GOLF BOSQUES", handicapIndex: 14.2, categoria: "caballeros-c-13-1-a-17-4", asociacion: "demo" },
-  { ghin: "7000001", nombre: "CARLOS MENDEZ RUIZ", club: "CLUB DE GOLF BOSQUES", handicapIndex: 8.1, categoria: "caballeros-a-5-6-a-9-5", asociacion: "demo" },
-  { ghin: "7000002", nombre: "ROBERTO SANCHEZ GIL", club: "CLUB CAMPESTRE", handicapIndex: 11.3, categoria: "caballeros-b-9-6-a-13-0", asociacion: "demo" },
+  { ghin: "4123456", nombre: "USUARIO DE PRUEBA", club: "CLUB DE GOLF BOSQUES", indiceHandicap: 14.2, categoria: "caballeros-c-13-1-a-17-4", asociacion: "demo" },
+  { ghin: "7000001", nombre: "CARLOS MENDEZ RUIZ", club: "CLUB DE GOLF BOSQUES", indiceHandicap: 8.1, categoria: "caballeros-a-5-6-a-9-5", asociacion: "demo" },
+  { ghin: "7000002", nombre: "ROBERTO SANCHEZ GIL", club: "CLUB CAMPESTRE", indiceHandicap: 11.3, categoria: "caballeros-b-9-6-a-13-0", asociacion: "demo" },
 ];
 const BUSQUEDA_DEMO: JugadorFuente[] = [
-  { ghin: "7000003", nombre: "SOFIA RAMIREZ LOPEZ", club: "CLUB DE GOLF BOSQUES", handicapIndex: null, categoria: null, asociacion: "demo" },
+  { ghin: "7000003", nombre: "SOFIA RAMIREZ LOPEZ", club: "CLUB DE GOLF BOSQUES", indiceHandicap: null, categoria: null, asociacion: "demo" },
 ];
 
 const fuenteDemo: FuenteGhin = {

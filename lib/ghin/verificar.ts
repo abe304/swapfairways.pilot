@@ -137,7 +137,7 @@ async function aplicar(cliente: Db, socio: Socio, jugador: JugadorFuente | null,
       ghin_estado: "verificado",
       ghin_fuente: "dgt",
       // La búsqueda individual no trae handicap: conserva el último conocido.
-      handicap_verificado: jugador.handicapIndex ?? socio.handicap_verificado,
+      handicap_verificado: jugador.indiceHandicap ?? socio.handicap_verificado,
       ghin_verificado_at: ahora,
     };
     resumen.verificados++;
@@ -145,7 +145,7 @@ async function aplicar(cliente: Db, socio: Socio, jugador: JugadorFuente | null,
       ghin: jugador.ghin,
       nombre: jugador.nombre,
       club: jugador.club,
-      handicap_index: jugador.handicapIndex,
+      handicap_index: jugador.indiceHandicap,
       categoria: jugador.categoria,
       fuente: "dgt",
       asociacion: jugador.asociacion,
