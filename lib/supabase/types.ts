@@ -63,7 +63,35 @@ export type Profile = {
 }
 
 export type GhinEstado = "pendiente" | "verificado" | "no_encontrado" | "no_coincide";
-export type GhinFuente = "dgt" | "admin";
+export type GhinFuente = "dgt" | "admin" | "tarjeta";
+
+/** Lo que se lee de una tarjeta USGA GHIN (migración 0032). */
+export type DatosTarjetaGhin = {
+  nombre: string | null;
+  ghin: string | null;
+  handicap_index: number | null;
+  club: string | null;
+  asociacion: string | null;
+  /** Fecha de la tarjeta ("Current date"), AAAA-MM-DD. */
+  fecha_tarjeta: string | null;
+  /** Jugadas del historial dentro de los 12 meses anteriores a la fecha. */
+  jugadas_12_meses: number | null;
+  /** "Scores posted" del año en curso. */
+  jugadas_anio: number | null;
+};
+
+export type GhinTarjeta = {
+  id: string;
+  profile_id: string;
+  archivo: string;
+  estado: "leyendo" | "aprobada" | "rechazada" | "revision";
+  datos: DatosTarjetaGhin | null;
+  leida_por: "ia" | "admin" | null;
+  motivos: string[];
+  revisada_por: string | null;
+  created_at: string;
+  revisada_at: string | null;
+};
 
 export type GhinJugador = {
   ghin: string;
@@ -504,6 +532,12 @@ export interface Database {
         Row: Falta;
         Insert: Partial<Falta> & { user_id: string; tipo: Falta["tipo"]; origen: Falta["origen"] };
         Update: Partial<Falta>;
+        Relationships: [];
+      };
+      ghin_tarjetas: {
+        Row: GhinTarjeta;
+        Insert: Partial<GhinTarjeta> & { profile_id: string; archivo: string };
+        Update: Partial<GhinTarjeta>;
         Relationships: [];
       };
       ghin_corridas: {

@@ -4,7 +4,8 @@ import { ProfileForm } from "./ProfileForm";
 import { Card } from "@/components/ui/Card";
 import { InviteCard } from "./InviteCard";
 import { HandicapGhin } from "@/components/HandicapGhin";
-import { ESTADO_GHIN } from "@/lib/ghin/formato";
+import { ESTADO_GHIN, formatFechaCorta } from "@/lib/ghin/formato";
+import { SubirTarjeta } from "./SubirTarjeta";
 import type { Club } from "@/lib/supabase/types";
 import Link from "next/link";
 import { MisFaltas } from "@/components/faltas/MisFaltas";
@@ -19,6 +20,13 @@ export default async function PerfilPage({
   const profile = await requireProfile();
   const supabase = await createClient();
   const { data: clubs } = await supabase.from("clubs").select("*").order("nombre");
+  const { data: ultimaTarjeta } = await supabase
+    .from("ghin_tarjetas")
+    .select("estado, created_at")
+    .eq("profile_id", profile.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   const { data: contact } = await supabase
     .from("profile_contacts")
     .select("telefono")
@@ -61,14 +69,20 @@ export default async function PerfilPage({
         <h2 className="text-sm font-semibold text-swf-verde">Tu handicap</h2>
         <HandicapGhin profile={profile} />
         <p className="mt-2 text-xs text-swf-verde/60">
-          {!profile.ghin_id
-            ? "Captura tu GHIN abajo para que podamos verificarlo. Sin GHIN se muestra el handicap que escribas."
-            : profile.ghin_estado === "verificado"
-              ? "Tu GHIN coincide con las listas públicas de handicap. Lo revisamos cada lunes."
-              : profile.ghin_estado === "no_encontrado" || profile.ghin_estado === "no_coincide"
-                ? `${ESTADO_GHIN[profile.ghin_estado]}. Por ahora se muestra el handicap que capturaste; si crees que es un error, escríbenos.`
-                : "Revisamos los GHIN cada lunes. Mientras tanto se muestra el handicap que capturaste."}
+          {profile.ghin_estado === "verificado"
+            ? profile.ghin_fuente === "tarjeta"
+              ? "Verificado con tu tarjeta GHIN. Cuando cambie tu handicap, sube una nueva para actualizarlo."
+              : "Tu GHIN coincide con las listas públicas de handicap. Lo revisamos cada lunes."
+            : profile.ghin_estado === "no_encontrado" || profile.ghin_estado === "no_coincide"
+              ? `${ESTADO_GHIN[profile.ghin_estado]}. Por ahora se muestra el handicap que capturaste.`
+              : "Mientras no esté verificado se muestra el handicap que capturaste."}
         </p>
+        {ultimaTarjeta?.estado === "revision" ? (
+          <p className="mt-2 text-xs text-swf-verde/80">
+            Tu tarjeta del {formatFechaCorta(ultimaTarjeta.created_at)} está en revisión.
+          </p>
+        ) : null}
+        <SubirTarjeta />
       </Card>
       <MisFaltas
         faltas={(faltas ?? []) as Falta[]}

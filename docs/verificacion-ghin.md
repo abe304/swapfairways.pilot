@@ -46,3 +46,19 @@ La fuente DGT está **apagada** mientras no exista `GHIN_DGT_ACTIVO=1` en Vercel
 - Lectura del ranking con una respuesta real guardada de `/get-ranking` (Chapultepec, categoría A): nombre, club, handicap index y GHIN correctos; paginación OK. Una corrida completa son ~20 peticiones (~45 s).
 - Demo (`swf-demo`): verificado con handicap de la fuente, palomita en ambos perfiles, cambio de GHIN reinicia el estado, nombre que no coincide, verificación a mano.
 - Limitación de la demo: `/api/cron/ghin` abierto en el navegador usa otra copia del backend simulado que las páginas; para ver el efecto en la demo, usar el botón de `/admin/ghin`.
+
+## Primera corrida real (2026-12-06)
+Con la fuente encendida solo para esa corrida (`scripts/verificar-ghin.ts`, lee `.env.live`): de 10 socios con GHIN, 2 quedaron verificados (Abraham Neme 19.6, Andrés Moreno Korb 15.8) y 8 no aparecen en AGVM. Los GHIN de 8 dígitos parecen de clubes fuera del Valle de México.
+
+## Otras fuentes revisadas en FMG (2026-12-07)
+- `fmg.org.mx/cnij/ranking`: ranking nacional **infantil y juvenil** (CNIJ). Lo carga desde un flujo de Power Automate con una llave pública; trae nombre, club, zona, categoría, edad y fecha de nacimiento, **sin GHIN**. No sirve para socios adultos y son datos de menores: no se usa.
+- `fmg.org.mx/es/competencia/resultados?section_origin=jugadores`: archivo de campeonatos que enlaza a leaderboards de Golf Genius. Solo jugadores de campeonatos y **sin GHIN**. No se usa.
+- Conclusión: no hay una lista pública nacional con GHIN. Para socios fuera del Valle de México se usa la tarjeta GHIN.
+
+## Verificación con la tarjeta GHIN (migración 0032)
+El socio sube desde `/perfil` una captura de su tarjeta de handicap USGA GHIN (la imagen se reduce en el navegador a JPEG de máximo 2000 px). Se guarda en el bucket privado `tarjetas-ghin` y en la tabla `ghin_tarjetas`.
+- **Lectura:** con IA vía AI Gateway (`TARJETAS_MODELO`, o el modelo de los agentes). Mientras AI Gateway no tenga créditos para Claude, la lectura falla y la tarjeta queda **en revisión**: un admin la ve en `/admin/ghin`, copia los datos y la evalúa con las mismas reglas.
+- **Reglas** (`evaluarTarjeta` en `lib/ghin/tarjetas.ts`): el nombre es compatible con el del perfil; el GHIN es el del perfil (si el socio no lo había puesto, se toma de la tarjeta); trae un handicap index válido; la fecha ("Current date") es de los últimos 30 días; tiene al menos 4 jugadas en los últimos 12 meses (se cuentan los meses del Score History); el GHIN no está verificado en otra cuenta.
+- **Resultado:** si pasa, palomita con `ghin_fuente = 'tarjeta'` y el handicap de la tarjeta. Si no, se rechaza y el socio ve los motivos; el admin puede corregir lo leído o "Aprobar aunque no pase". La revisión semanal de DGT no le quita la palomita a quien la ganó con su tarjeta. Máximo 5 tarjetas por socio al día.
+- **Limitación:** una captura se puede editar. Las reglas detectan tarjetas viejas, ajenas o sin jugadas, pero no una imagen alterada con cuidado; para eso hace falta la API de GHIN.
+- **Demo:** la lectura se simula con los datos del perfil; si el archivo se llama `*manual*`, la lectura "falla" y la tarjeta pasa a revisión.

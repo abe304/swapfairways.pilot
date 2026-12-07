@@ -151,8 +151,8 @@ async function aplicar(cliente: Db, socio: Socio, jugador: JugadorFuente | null,
       asociacion: jugador.asociacion,
       visto_at: ahora,
     });
-  } else if (socio.ghin_fuente === "admin" && socio.ghin_estado === "verificado") {
-    resumen.conservados++; // lo verificó un admin a mano: no se lo quitamos
+  } else if ((socio.ghin_fuente === "admin" || socio.ghin_fuente === "tarjeta") && socio.ghin_estado === "verificado") {
+    resumen.conservados++; // lo verificó un admin o su tarjeta GHIN: no se lo quitamos
   } else if (jugador) {
     cambios = { ...cambios, ghin_estado: "no_coincide", ghin_fuente: null, handicap_verificado: null };
     resumen.noCoinciden++;
