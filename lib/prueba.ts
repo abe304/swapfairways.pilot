@@ -11,3 +11,15 @@ export async function idsDePrueba(db: Cliente): Promise<Set<string>> {
   if (error) return new Set();
   return new Set((data ?? []).map((p: { id: string }) => p.id));
 }
+
+/**
+ * Anfitriones cuyas rondas no debe ver este usuario: las de prueba, salvo
+ * para un admin o para otro usuario de prueba (que sí pueden probar con ellas).
+ */
+export async function anfitrionesOcultos(
+  db: Cliente,
+  viewer: { is_admin?: boolean; es_prueba?: boolean } | null,
+): Promise<Set<string>> {
+  if (viewer?.is_admin || viewer?.es_prueba) return new Set();
+  return idsDePrueba(db);
+}

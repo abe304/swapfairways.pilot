@@ -9,10 +9,12 @@ import { Badge, Card } from "@/components/ui/Card";
 import { LinkButton } from "@/components/ui/Button";
 import { docTipoLabel } from "@/lib/clubes";
 import { formatFecha, formatHora, mapsUrl, momentoSalida, ubicacion } from "@/lib/utils";
+import { anfitrionesOcultos } from "@/lib/prueba";
 import type { Club, ClubDocumento } from "@/lib/supabase/types";
 
 type OfertaClub = {
   id: string;
+  host_id: string;
   fecha: string | null;
   hora: string | null;
   fecha_flexible: boolean;
@@ -37,12 +39,14 @@ export default async function ClubPage({ params }: { params: Promise<{ id: strin
 
   const { data: ofertasData } = await supabase
     .from("tee_time_offers")
-    .select("id, fecha, hora, fecha_flexible, pases_disponibles, pases_confirmados, profiles(nombre)")
+    .select("id, host_id, fecha, hora, fecha_flexible, pases_disponibles, pases_confirmados, profiles(nombre)")
     .eq("club_id", id)
     .eq("estado", "activa")
     .order("fecha", { ascending: true });
+  // Las rondas del usuario de prueba (0031) no las ven los socios reales.
+  const ocultos = await anfitrionesOcultos(supabase, profile);
   const ofertas = ((ofertasData as unknown as OfertaClub[] | null) ?? []).filter(
-    (o) => momentoSalida(o) !== "pasada",
+    (o) => momentoSalida(o) !== "pasada" && !ocultos.has(o.host_id),
   );
 
   const reglas = [

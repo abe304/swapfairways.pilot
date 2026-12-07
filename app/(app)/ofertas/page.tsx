@@ -16,6 +16,8 @@ import {
   normalizarTexto,
 } from "@/lib/utils";
 import { OFFER_LIST_SELECT } from "@/lib/queries";
+import { getCurrentProfile } from "@/lib/auth";
+import { anfitrionesOcultos } from "@/lib/prueba";
 
 type OfferClub = {
   nombre: string;
@@ -30,6 +32,7 @@ type OfferClub = {
 type OfferHost = { nombre: string; handicap_manual: number | null };
 type OfferRow = {
   id: string;
+  host_id: string;
   fecha: string | null;
   hora: string | null;
   fecha_flexible: boolean;
@@ -158,8 +161,10 @@ export default async function OfertasPage({
       (o) => o.pases_disponibles - o.pases_confirmados >= pasesMin,
     );
   // Las salidas que empezaron hace más de 15 min ya no se ofrecen.
-  const offers = conCupo(offersRaw).filter((o) => momentoSalida(o) !== "pasada");
-  const flexOffers = conCupo(flexRaw);
+  // Las rondas del usuario de prueba (0031) no las ven los socios reales.
+  const ocultos = await anfitrionesOcultos(supabase, await getCurrentProfile());
+  const offers = conCupo(offersRaw).filter((o) => momentoSalida(o) !== "pasada" && !ocultos.has(o.host_id));
+  const flexOffers = conCupo(flexRaw).filter((o) => !ocultos.has(o.host_id));
   const hayFiltros = !!(club_id || fecha || busqueda || pasesMin);
   if (offersError) console.error("[ofertas] Error cargando ofertas:", offersError);
   if (flexError) console.error("[ofertas] Error cargando ofertas flexibles:", flexError);
