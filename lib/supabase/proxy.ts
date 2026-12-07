@@ -8,7 +8,19 @@ const AUTH_PATHS = ["/login", "/registro", "/recuperar"];
 // y /auth/confirm (enlaces de correo que inician la sesión).
 // /api/cron la llama Vercel sin sesión; la ruta valida CRON_SECRET.
 // /correos y /api/correos: baja de correos con enlace firmado, sin sesión.
-const OPEN_PATHS = ["/clubes", "/auth", "/api/cron", "/correos", "/api/correos"];
+// Reglas, términos, política de créditos, privacidad y guías: públicas.
+const OPEN_PATHS = [
+  "/clubes",
+  "/auth",
+  "/api/cron",
+  "/correos",
+  "/api/correos",
+  "/reglas",
+  "/terminos",
+  "/politica-creditos",
+  "/privacidad",
+  "/guias",
+];
 
 function isOpenPath(pathname: string) {
   return pathname === "/" || OPEN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

@@ -9,6 +9,7 @@ import { ActionButton } from "./ActionButton";
 import { ProponerFechas } from "./ProponerFechas";
 import { ElegirFecha } from "./ElegirFecha";
 import { CancelarRonda } from "./CancelarRonda";
+import { ReportarFalta } from "@/components/faltas/ReportarFalta";
 import { AdministrarOferta } from "../ofertas/[id]/AdministrarOferta";
 import { avisoAlCancelar, fechaDeRonda, fechaHoraLabel } from "@/lib/rondas";
 import { creditosRonda, formatCreditos, type ClubAcceso, type ClubNivel } from "@/lib/niveles";
@@ -244,6 +245,11 @@ export default async function MisRondasPage({
                               </p>
                             ) : null}
                             {nota ? <p className="mt-1 text-xs text-swf-verde/60">{nota}</p> : null}
+                            {["aprobado", "jugado", "cancelado"].includes(req.estado) ? (
+                              <div className="mt-1">
+                                <ReportarFalta requestId={req.id} nombre={req.profiles?.nombre ?? "tu invitado"} />
+                              </div>
+                            ) : null}
                           </div>
                           <div className="flex flex-wrap gap-2">
                             {req.estado === "pendiente" ? (
@@ -342,6 +348,14 @@ export default async function MisRondasPage({
                       )}
                     </p>
                     {nota ? <p className="mt-1 text-xs text-swf-verde/60">{nota}</p> : null}
+                    {["aprobado", "jugado", "cancelado"].includes(req.estado) ? (
+                      <div className="mt-1">
+                        <ReportarFalta
+                          requestId={req.id}
+                          nombre={req.tee_time_offers?.profiles?.nombre ?? "tu anfitrión"}
+                        />
+                      </div>
+                    ) : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={ESTADO_TONE[req.estado]}>{ESTADO_LABEL[req.estado] ?? req.estado}</Badge>

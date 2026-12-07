@@ -83,9 +83,9 @@ export function crearHerramientas(db: Db, agente: AgenteConfig, corridaId: strin
       }),
       execute: async ({ filtro }) => {
         const [{ data: perfiles }, { data: ofertas }, { data: sols }, { data: clubs }] = await Promise.all([
-          db.from("profiles").select("id, nombre, club_id, creditos_balance, created_at"),
+          db.from("profiles").select("id, nombre, club_id, creditos_balance, created_at").eq("es_prueba", false),
           db.from("tee_time_offers").select("host_id, created_at"),
-          db.from("requests").select("guest_id, estado, created_at"),
+          db.from("requests").select("guest_id, estado, created_at, profiles!requests_guest_id_fkey!inner(es_prueba)").eq("profiles.es_prueba", false),
           db.from("clubs").select("id, nombre"),
         ]);
         const club = new Map((clubs ?? []).map((c) => [c.id as string, c.nombre as string]));
@@ -125,7 +125,11 @@ export function crearHerramientas(db: Db, agente: AgenteConfig, corridaId: strin
       inputSchema: z.object({}),
       execute: async () => {
         const [{ data: sols }, { data: ofertas }, { data: perfiles }, { data: clubs }] = await Promise.all([
-          db.from("requests").select("id, offer_id, guest_id, estado, created_at").eq("estado", "pendiente"),
+          db
+            .from("requests")
+            .select("id, offer_id, guest_id, estado, created_at, profiles!requests_guest_id_fkey!inner(es_prueba)")
+            .eq("estado", "pendiente")
+            .eq("profiles.es_prueba", false),
           db.from("tee_time_offers").select("id, host_id, club_id, fecha, fecha_flexible, estado"),
           db.from("profiles").select("id, nombre"),
           db.from("clubs").select("id, nombre"),

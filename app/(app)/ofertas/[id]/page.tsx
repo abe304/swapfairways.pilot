@@ -307,7 +307,12 @@ export default async function OfertaDetallePage({
 
       {tieneReglas ? (
         <Card>
-          <h2 className="mb-2 text-sm font-semibold text-swf-verde">Reglas del club</h2>
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-swf-verde">Reglas del club</h2>
+            <Link href="/reglas" className="text-xs text-swf-verde/60 underline">
+              Reglas de SwapFairways
+            </Link>
+          </div>
           <div className="mb-3 flex flex-wrap gap-2">
             {club?.requiere_caddie_invitado ? (
               <Badge tone="warning">Caddie obligatorio para invitados</Badge>

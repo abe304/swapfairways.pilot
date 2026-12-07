@@ -12,6 +12,9 @@ function destinoSeguro(destino: string) {
   return destino.startsWith("/") && !destino.startsWith("//") ? destino : "/ofertas";
 }
 
+
+// Fecha de la versión vigente de /terminos y /reglas.
+const TERMINOS_VERSION = "2026-12-06";
 export async function signIn(_prevState: unknown, formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
@@ -43,6 +46,9 @@ export async function signUp(_prevState: unknown, formData: FormData) {
   if (password.length < 8) {
     return { error: "La contraseña debe tener al menos 8 caracteres." };
   }
+  if (formData.get("terminos") !== "on") {
+    return { error: "Para crear tu cuenta acepta los términos y las reglas de SwapFairways." };
+  }
 
   const supabase = await createClient();
 
@@ -70,7 +76,15 @@ export async function signUp(_prevState: unknown, formData: FormData) {
   const { data: alta, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { data: { nombre, ...(codigo ? { codigo_invitacion: codigo } : {}) } },
+    // terminos_aceptados: queda en los metadatos de la cuenta como registro de
+    // qué versión aceptó y cuándo.
+    options: {
+      data: {
+        nombre,
+        terminos_aceptados: { version: TERMINOS_VERSION, at: new Date().toISOString() },
+        ...(codigo ? { codigo_invitacion: codigo } : {}),
+      },
+    },
   });
 
   if (error) {

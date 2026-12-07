@@ -4,6 +4,7 @@ import { dbServicio } from "@/lib/equipo/datos";
 import { Card } from "@/components/ui/Card";
 import { fechaDeRonda } from "@/lib/rondas";
 import { momentoSalida } from "@/lib/utils";
+import { idsDePrueba } from "@/lib/prueba";
 import { TablaRondas, type RondaAdmin, type SolicitudAdmin } from "./TablaRondas";
 
 // Todas las rondas publicadas con sus solicitudes, para dar seguimiento.
@@ -26,6 +27,8 @@ export default async function AdminRondasPage() {
     db.from("clubs").select("id, nombre, ciudad, nivel, acceso"),
   ]);
 
+  // Los usuarios de prueba no aparecen: ni sus rondas ni sus solicitudes.
+  const prueba = await idsDePrueba(db);
   const nombre = new Map((perfiles ?? []).map((p) => [p.id as string, p.nombre as string]));
   const club = new Map((clubes ?? []).map((c) => [c.id as string, c]));
 
@@ -44,6 +47,7 @@ export default async function AdminRondasPage() {
   };
   const porOferta = new Map<string, FilaSolicitud[]>();
   for (const s of (solicitudes ?? []) as unknown as FilaSolicitud[]) {
+    if (prueba.has(s.guest_id)) continue;
     const lista = porOferta.get(s.offer_id) ?? [];
     lista.push(s);
     porOferta.set(s.offer_id, lista);
@@ -61,7 +65,7 @@ export default async function AdminRondasPage() {
     pases_confirmados: number;
     costo_estimado: number | null;
     created_at: string;
-  }>).map((o) => {
+  }>).filter((o) => !prueba.has(o.host_id)).map((o) => {
     const c = club.get(o.club_id);
     const lista: SolicitudAdmin[] = (porOferta.get(o.id) ?? []).map((s) => {
       const ronda = fechaDeRonda(s, o);

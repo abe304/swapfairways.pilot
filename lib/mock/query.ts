@@ -307,6 +307,20 @@ export class MockQueryBuilder implements PromiseLike<MockResult<unknown>> {
           }
         }
       }
+      if (this.table === "reviews") {
+        // Igual que el trigger reviews_falta_baja (0031).
+        for (const r of inserted) {
+          if ((r.rating as number) <= 2) {
+            store.faltas.push({
+              id: uid("falta"), user_id: r.receptor_id, request_id: r.request_id, tipo: "resena_baja",
+              origen: "resena", reportado_por: r.autor_id, estado: "pendiente", grave: false,
+              descripcion: [`${r.rating} estrella${r.rating === 1 ? "" : "s"}`, ...((r.tags as string[]) ?? []), r.comentario]
+                .filter(Boolean).join(" · "),
+              created_at: nowIso(),
+            });
+          }
+        }
+      }
       return this.finish(inserted);
     }
 

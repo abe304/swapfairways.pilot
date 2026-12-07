@@ -49,6 +49,24 @@ export function RegistroForm({
             required
           />
         </FormField>
+        <label className="flex items-start gap-2 text-sm text-swf-verde">
+          <input type="checkbox" name="terminos" required className="mt-1" />
+          <span>
+            Acepto los{" "}
+            <a href="/terminos" target="_blank" className="underline">
+              Términos y condiciones
+            </a>
+            , las{" "}
+            <a href="/reglas" target="_blank" className="underline">
+              Reglas de las salidas
+            </a>{" "}
+            y el{" "}
+            <a href="/privacidad" target="_blank" className="underline">
+              Aviso de privacidad
+            </a>
+            .
+          </span>
+        </label>
         {state?.error ? <p className="text-sm text-red-700">{state.error}</p> : null}
         <Button type="submit" className="w-full" disabled={pending}>
           {pending ? "Creando cuenta..." : "Crear cuenta"}

@@ -23,6 +23,7 @@ import type {
   RolEquipo,
 } from "@/lib/supabase/types";
 import { MOCK_MODE } from "@/lib/mock/is-mock";
+import { idsDePrueba } from "@/lib/prueba";
 import { createClient } from "@/lib/supabase/server";
 import { requireProfile } from "@/lib/auth";
 import { hoyMexico, lunesDe, sumarDias, ROLES, ROL_POR_CLAVE } from "./roles";
@@ -234,7 +235,8 @@ export async function metricasProducto(): Promise<MetricasProducto> {
   const hace30 = sumarDias(hoy, -29);
   const ahora = Date.now();
 
-  const [perfiles, ofertas, solicitudes, transacciones, espera, correos] = await Promise.all([
+  const [prueba, perfiles, ofertas, solicitudes, transacciones, espera, correos] = await Promise.all([
+    idsDePrueba(db),
     db.from("profiles").select("id, club_id, creditos_balance, created_at"),
     db.from("tee_time_offers").select("id, host_id, club_id, fecha, fecha_flexible, estado, created_at"),
     db.from("requests").select("id, offer_id, guest_id, estado, created_at, aprobado_at, jugado_at"),
@@ -245,8 +247,11 @@ export async function metricasProducto(): Promise<MetricasProducto> {
       : db.from("correos_enviados").select("enviado_at"),
   ]);
 
-  const P = (perfiles.data ?? []) as { id: string; club_id: string | null; creditos_balance: number; created_at: string }[];
-  const O = (ofertas.data ?? []) as {
+  // Los usuarios de prueba (0031) no cuentan en los KPIs.
+  const P = ((perfiles.data ?? []) as { id: string; club_id: string | null; creditos_balance: number; created_at: string }[]).filter(
+    (p) => !prueba.has(p.id),
+  );
+  const O = (ofertas.data ?? []).filter((o) => !prueba.has(o.host_id as string)) as unknown as {
     id: string;
     host_id: string;
     club_id: string;
@@ -255,7 +260,7 @@ export async function metricasProducto(): Promise<MetricasProducto> {
     estado: string;
     created_at: string;
   }[];
-  const R = (solicitudes.data ?? []) as {
+  const R = (solicitudes.data ?? []).filter((r) => !prueba.has(r.guest_id as string)) as unknown as {
     id: string;
     offer_id: string;
     guest_id: string;

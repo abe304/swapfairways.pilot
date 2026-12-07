@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/Card";
 import { dbServicio } from "@/lib/equipo/datos";
+import { idsDePrueba } from "@/lib/prueba";
 
 export default async function AdminPage() {
   await requireAdmin();
@@ -19,10 +20,17 @@ export default async function AdminPage() {
     ]);
   // Rondas: con la service role, porque RLS solo deja ver las propias.
   const db = await dbServicio();
-  const [{ data: rondas }, { data: solicitudes }] = await Promise.all([
-    db.from("tee_time_offers").select("estado"),
-    db.from("requests").select("estado"),
+  const [{ data: rondasRaw }, { data: solicitudesRaw }, prueba, { data: faltasRaw }] = await Promise.all([
+    db.from("tee_time_offers").select("estado, host_id"),
+    db.from("requests").select("estado, guest_id"),
+    idsDePrueba(db),
+    db.from("faltas").select("estado"),
   ]);
+  // Los usuarios de prueba no cuentan.
+  const rondas = (rondasRaw ?? []).filter((r) => !prueba.has(r.host_id as string));
+  const solicitudes = (solicitudesRaw ?? []).filter((s) => !prueba.has(s.guest_id as string));
+  const perfilesReales = (perfiles ?? []).filter((p) => !prueba.has(p.id as string));
+  const faltasPorRevisar = (faltasRaw ?? []).filter((f) => f.estado === "pendiente" || f.estado === "apelada").length;
   const porResponder = (solicitudes ?? []).filter((s) => s.estado === "pendiente" || s.estado === "contrapropuesta").length;
   const confirmadas = (solicitudes ?? []).filter((s) => s.estado === "aprobado").length;
   const jugadas = (solicitudes ?? []).filter((s) => s.estado === "jugado").length;
@@ -30,8 +38,8 @@ export default async function AdminPage() {
   const clubsConDocs = new Set((docs ?? []).map((d) => d.club_id)).size;
   const clubsConFoto = (clubs ?? []).filter((c) => c.foto_url).length;
   const fundadoresUsados = (codigos ?? []).filter((c) => (c.usos as number) > 0).length;
-  const referidosPagados = (perfiles ?? []).filter((p) => p.referido_pagado).length;
-  const invitados = (perfiles ?? []).filter((p) => p.invitado_por).length;
+  const referidosPagados = perfilesReales.filter((p) => p.referido_pagado).length;
+  const invitados = perfilesReales.filter((p) => p.invitado_por).length;
   const requerido = ajuste?.value === "true";
 
   const tarjetas = [
@@ -41,6 +49,11 @@ export default async function AdminPage() {
       detalle: "KPIs de la app en vivo, semáforo por rol, check-ins, compromisos, pipeline y P&L",
     },
     {
+      href: "/admin/faltas",
+      titulo: "Faltas y amonestaciones",
+      detalle: `${faltasPorRevisar} por revisar · reportes, reseñas de 1–2 estrellas, apelaciones y socios suspendidos`,
+    },
+    {
       href: "/admin/rondas",
       titulo: "Rondas",
       detalle: `${rondas?.length ?? 0} publicadas · ${porResponder} solicitudes por responder · ${confirmadas} confirmadas · ${jugadas} jugadas · fecha, campo, anfitrión e invitados · descargable a Excel`,
@@ -48,7 +61,7 @@ export default async function AdminPage() {
     {
       href: "/admin/ghin",
       titulo: "Verificación de GHIN",
-      detalle: `${(perfiles ?? []).filter((p) => p.ghin_estado === "verificado").length} de ${(perfiles ?? []).filter((p) => p.ghin_id).length} socios con GHIN verificados · revisión los lunes · verificar a mano`,
+      detalle: `${perfilesReales.filter((p) => p.ghin_estado === "verificado").length} de ${perfilesReales.filter((p) => p.ghin_id).length} socios con GHIN verificados · revisión los lunes · verificar a mano`,
     },
     {
       href: "/admin/clubes",
@@ -58,7 +71,7 @@ export default async function AdminPage() {
     {
       href: "/admin/usuarios",
       titulo: "Usuarios registrados",
-      detalle: `${perfiles?.length ?? 0} usuarios · nombre, correo, club, créditos y actividad · descargable a Excel`,
+      detalle: `${perfilesReales.length} usuarios · nombre, correo, club, créditos y actividad · descargable a Excel`,
     },
     {
       href: "/admin/lista-espera",
@@ -68,7 +81,7 @@ export default async function AdminPage() {
     {
       href: "/admin/invitaciones",
       titulo: "Invitaciones y fundadores",
-      detalle: `${perfiles?.length ?? 0} usuarios · ${fundadoresUsados}/${codigos?.length ?? 0} códigos de fundador usados · ${invitados} invitados por socios (${referidosPagados} ya jugaron) · registro ${requerido ? "solo por invitación" : "abierto"}`,
+      detalle: `${perfilesReales.length} usuarios · ${fundadoresUsados}/${codigos?.length ?? 0} códigos de fundador usados · ${invitados} invitados por socios (${referidosPagados} ya jugaron) · registro ${requerido ? "solo por invitación" : "abierto"}`,
     },
   ];
 

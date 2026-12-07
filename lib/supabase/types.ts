@@ -1,3 +1,4 @@
+import type { Falta } from "@/lib/faltas";
 // Tipos manuales que reflejan supabase/migrations/0001_init.sql.
 // Si conectas el CLI de Supabase, puedes reemplazar este archivo con:
 //   npx supabase gen types typescript --linked > lib/supabase/types.ts
@@ -52,6 +53,12 @@ export type Profile = {
   handicap_verificado?: number | null;
   ghin_verificado_at?: string | null;
   ghin_revisado_at?: string | null;
+  /** Usuario de prueba (0031): no mueve créditos ni aparece en Admin. Solo lo cambia el servidor. */
+  es_prueba?: boolean;
+  /** Faltas (0031): suspensión de 30 días, cuenta en revisión o baja. */
+  suspendido_hasta?: string | null;
+  en_revision?: boolean;
+  dado_de_baja_at?: string | null;
   created_at: string;
 }
 
@@ -493,6 +500,12 @@ export interface Database {
         Update: Partial<GhinJugador>;
         Relationships: [];
       };
+      faltas: {
+        Row: Falta;
+        Insert: Partial<Falta> & { user_id: string; tipo: Falta["tipo"]; origen: Falta["origen"] };
+        Update: Partial<Falta>;
+        Relationships: [];
+      };
       ghin_corridas: {
         Row: GhinCorrida;
         Insert: Partial<GhinCorrida>;
@@ -671,6 +684,22 @@ export interface Database {
       cancel_request: {
         Args: { p_request_id: string };
         Returns: Request;
+      };
+      reportar_falta: {
+        Args: { p_request_id: string; p_tipo: string; p_descripcion: string };
+        Returns: Falta;
+      };
+      apelar_falta: {
+        Args: { p_falta_id: string; p_texto: string };
+        Returns: Falta;
+      };
+      admin_resolver_falta: {
+        Args: { p_falta_id: string; p_confirmar: boolean; p_grave?: boolean; p_nota?: string | null };
+        Returns: Falta;
+      };
+      admin_resolver_apelacion: {
+        Args: { p_falta_id: string; p_aceptar: boolean; p_nota?: string | null };
+        Returns: Falta;
       };
       cancelar_oferta: {
         Args: { p_offer_id: string };

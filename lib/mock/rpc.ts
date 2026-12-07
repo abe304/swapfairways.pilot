@@ -6,6 +6,12 @@ import { creditosRonda, type ClubAcceso, type ClubNivel } from "@/lib/niveles";
 
 const hoyMx = () => new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
+const esPrueba = (id: unknown) => !!store.profiles.find((p) => p.id === id)?.es_prueba;
+const suspendido = (id: unknown) => {
+  const p = store.profiles.find((x) => x.id === id);
+  return !!p && ((!!p.suspendido_hasta && new Date(p.suspendido_hasta as string) > new Date()) || !!p.dado_de_baja_at);
+};
+
 function reglasClub(clubId: unknown) {
   return store.clubs.find((c) => c.id === clubId) as
     | { costo_creditos?: number; acceso?: ClubAcceso; nivel?: ClubNivel }
@@ -26,6 +32,8 @@ export function create_join_request(
   currentUserId: string,
   args: { p_offer_id: string; p_fecha?: string; p_hora?: string },
 ): RpcResult {
+  if (suspendido(currentUserId)) return { error: "Tu cuenta está suspendida y por ahora no puedes solicitar rondas." };
+  const prueba = esPrueba(currentUserId);
   const offer = findOffer(args.p_offer_id);
   if (!offer) return { error: "Oferta no encontrada" };
   if (offer.host_id === currentUserId) {
@@ -35,9 +43,9 @@ export function create_join_request(
   const yaPublico = store.tee_time_offers.some(
     (o) => o.host_id === currentUserId && ["activa", "cerrada"].includes(o.estado as string),
   );
-  if (!yaPublico) return { error: "Para usar tus créditos primero publica una ronda en tu club." };
+  if (!yaPublico && !prueba) return { error: "Para usar tus créditos primero publica una ronda en tu club." };
   if (offer.estado !== "activa") return { error: "Esta oferta ya no está activa" };
-  if ((offer.pases_confirmados as number) >= (offer.pases_disponibles as number)) {
+  if (!prueba && (offer.pases_confirmados as number) >= (offer.pases_disponibles as number)) {
     return { error: "No quedan pases disponibles en esta oferta" };
   }
   const activeExisting = store.requests.find(
@@ -60,7 +68,7 @@ export function create_join_request(
   const { invitado: costo, anfitrion: paraAnfitrion } = creditosRonda(reglasClub(offer.club_id), fecha, hora);
 
   const profile = store.profiles.find((p) => p.id === currentUserId);
-  if (!profile || (profile.creditos_balance as number) < costo) {
+  if (!profile || (!prueba && (profile.creditos_balance as number) < costo)) {
     return { error: `No tienes créditos suficientes para solicitar esta ronda (cuesta ${costo} créditos)` };
   }
 
@@ -93,15 +101,19 @@ export function approve_request(currentUserId: string, args: { p_request_id: str
     return { error: "Solo el anfitrión puede aprobar esta solicitud" };
   }
   if (request.estado !== "pendiente") return { error: "Esta solicitud ya fue procesada" };
-  if ((offer.pases_confirmados as number) >= (offer.pases_disponibles as number)) {
+  const prueba = esPrueba(request.guest_id);
+  if (!prueba && (offer.pases_confirmados as number) >= (offer.pases_disponibles as number)) {
     return { error: "No quedan pases disponibles en esta oferta" };
   }
 
   request.estado = "aprobado";
   request.aprobado_at = nowIso();
-  offer.pases_confirmados = (offer.pases_confirmados as number) + 1;
-  if ((offer.pases_confirmados as number) >= (offer.pases_disponibles as number)) {
-    offer.estado = "cerrada";
+  // Regla 0031: el usuario de prueba no ocupa pases.
+  if (!prueba) {
+    offer.pases_confirmados = (offer.pases_confirmados as number) + 1;
+    if ((offer.pases_confirmados as number) >= (offer.pases_disponibles as number)) {
+      offer.estado = "cerrada";
+    }
   }
   return { data: request };
 }
@@ -136,6 +148,8 @@ export function mark_request_played(currentUserId: string, args: { p_request_id:
 
   request.estado = "jugado";
   request.jugado_at = nowIso();
+  // Regla 0031: las rondas con el usuario de prueba no mueven créditos.
+  if (esPrueba(request.guest_id) || esPrueba(offer.host_id)) return { data: request };
 
   const creditos = request.creditos_cobrados as number;
   applyCreditTx({
@@ -298,7 +312,7 @@ export function cancel_request(currentUserId: string, args: { p_request_id: stri
     tardia = esInvitado && inicio !== null && inicio - Date.now() < 24 * 60 * 60 * 1000;
     offer.pases_confirmados = Math.max((offer.pases_confirmados as number) - 1, 0);
     if (offer.estado === "cerrada") offer.estado = "activa";
-    if (tardia) {
+    if (tardia && !esPrueba(request.guest_id) && !esPrueba(offer.host_id)) {
       const creditos = request.creditos_cobrados as number;
       applyCreditTx({
         id: uid("tx"),
@@ -328,7 +342,113 @@ export function cancel_request(currentUserId: string, args: { p_request_id: stri
     cancelado_por: esInvitado ? "invitado" : "anfitrion",
     cancelacion_tardia: tardia,
   });
+  if (tardia) {
+    const falta: MockRow = {
+      id: uid("falta"), user_id: request.guest_id, request_id: request.id, tipo: "cancelacion_tardia",
+      origen: "automatica", reportado_por: null, descripcion: "Canceló con menos de 24 horas",
+      estado: "pendiente", grave: false, created_at: nowIso(),
+    };
+    store.faltas.push(falta);
+    aplicarFalta(falta, false, null, null);
+  }
   return { data: request };
+}
+
+// ── Faltas (0031) ───────────────────────────────────────────────────────
+const MES_MS = 30 * 24 * 60 * 60 * 1000;
+
+function aplicarFalta(falta: MockRow, grave: boolean, admin: string | null, nota: string | null) {
+  const vigentes = store.faltas.filter(
+    (f) =>
+      f.user_id === falta.user_id && f.id !== falta.id && ["confirmada", "apelada"].includes(f.estado as string) &&
+      !!f.vence_at && new Date(f.vence_at as string) > new Date(),
+  ).length;
+  const nivel = vigentes + 1;
+  const consecuencia = grave ? "baja" : nivel === 1 ? "aviso" : nivel === 2 ? "suspension" : "revision";
+  Object.assign(falta, {
+    estado: "confirmada", grave, nivel, consecuencia, confirmada_at: nowIso(),
+    vence_at: new Date(Date.now() + (nivel === 1 ? 6 : 12) * MES_MS).toISOString(),
+    resuelta_por: admin, nota_admin: nota?.trim() || null,
+  });
+  const perfil = store.profiles.find((p) => p.id === falta.user_id);
+  if (perfil) {
+    if (consecuencia === "suspension") perfil.suspendido_hasta = new Date(Date.now() + MES_MS).toISOString();
+    if (consecuencia === "revision") perfil.en_revision = true;
+    if (consecuencia === "baja") perfil.dado_de_baja_at = nowIso();
+  }
+  return falta;
+}
+
+const esAdmin = (id: string) => !!store.profiles.find((p) => p.id === id)?.is_admin;
+
+export function reportar_falta(
+  currentUserId: string,
+  args: { p_request_id: string; p_tipo: string; p_descripcion: string },
+): RpcResult {
+  const request = findRequest(args.p_request_id);
+  if (!request) return { error: "Ronda no encontrada" };
+  const offer = findOffer(request.offer_id as string)!;
+  if (!["aprobado", "jugado", "cancelado"].includes(request.estado as string)) {
+    return { error: "Solo se pueden reportar rondas confirmadas, jugadas o canceladas" };
+  }
+  const reportado =
+    currentUserId === request.guest_id ? offer.host_id : currentUserId === offer.host_id ? request.guest_id : null;
+  if (!reportado) return { error: "Solo los participantes de la ronda pueden reportar" };
+  if (!args.p_descripcion?.trim()) return { error: "Cuéntanos qué pasó." };
+  const repetida = store.faltas.some(
+    (f) => f.request_id === request.id && f.tipo === args.p_tipo && f.reportado_por === currentUserId,
+  );
+  if (repetida) return { error: "Ya reportaste esta falta para esta ronda" };
+  const falta: MockRow = {
+    id: uid("falta"), user_id: reportado, request_id: request.id, tipo: args.p_tipo, origen: "reporte",
+    reportado_por: currentUserId, descripcion: args.p_descripcion.trim(), estado: "pendiente", grave: false,
+    created_at: nowIso(),
+  };
+  store.faltas.push(falta);
+  return { data: falta };
+}
+
+export function admin_resolver_falta(
+  currentUserId: string,
+  args: { p_falta_id: string; p_confirmar: boolean; p_grave?: boolean; p_nota?: string | null },
+): RpcResult {
+  if (!esAdmin(currentUserId)) return { error: "Solo administradores" };
+  const falta = store.faltas.find((f) => f.id === args.p_falta_id);
+  if (!falta) return { error: "Falta no encontrada" };
+  if (falta.estado !== "pendiente") return { error: "Esta falta ya fue resuelta" };
+  if (args.p_confirmar) return { data: aplicarFalta(falta, !!args.p_grave, currentUserId, args.p_nota ?? null) };
+  Object.assign(falta, { estado: "descartada", resuelta_por: currentUserId, nota_admin: args.p_nota?.trim() || null });
+  return { data: falta };
+}
+
+export function apelar_falta(currentUserId: string, args: { p_falta_id: string; p_texto: string }): RpcResult {
+  const falta = store.faltas.find((f) => f.id === args.p_falta_id);
+  if (!falta || falta.user_id !== currentUserId) return { error: "Falta no encontrada" };
+  if (falta.estado !== "confirmada") return { error: "Esta falta no se puede apelar" };
+  if (Date.now() - new Date(falta.confirmada_at as string).getTime() > 14 * 24 * 60 * 60 * 1000) {
+    return { error: "El plazo de 14 días para apelar ya terminó" };
+  }
+  if (!args.p_texto?.trim()) return { error: "Explica por qué apelas." };
+  Object.assign(falta, { estado: "apelada", apelacion: args.p_texto.trim(), apelada_at: nowIso() });
+  return { data: falta };
+}
+
+export function admin_resolver_apelacion(
+  currentUserId: string,
+  args: { p_falta_id: string; p_aceptar: boolean; p_nota?: string | null },
+): RpcResult {
+  if (!esAdmin(currentUserId)) return { error: "Solo administradores" };
+  const falta = store.faltas.find((f) => f.id === args.p_falta_id);
+  if (!falta || falta.estado !== "apelada") return { error: "No hay apelación pendiente" };
+  falta.estado = args.p_aceptar ? "anulada" : "confirmada";
+  if (args.p_nota?.trim()) falta.nota_admin = args.p_nota.trim();
+  const perfil = store.profiles.find((p) => p.id === falta.user_id);
+  if (args.p_aceptar && perfil) {
+    if (falta.consecuencia === "suspension") perfil.suspendido_hasta = null;
+    if (falta.consecuencia === "revision") perfil.en_revision = false;
+    if (falta.consecuencia === "baja") perfil.dado_de_baja_at = null;
+  }
+  return { data: falta };
 }
 
 // Réplica de validar_codigo_invitacion (0012): también se llama sin sesión.
@@ -361,6 +481,13 @@ export const RPC_FUNCTIONS: Record<
   cancel_request: cancel_request as (currentUserId: string, args: Record<string, string>) => RpcResult,
   cancelar_oferta: cancelar_oferta as (currentUserId: string, args: Record<string, string>) => RpcResult,
   cambiar_horario_oferta: cambiar_horario_oferta as (currentUserId: string, args: Record<string, string>) => RpcResult,
+  reportar_falta: reportar_falta as (currentUserId: string, args: Record<string, string>) => RpcResult,
+  apelar_falta: apelar_falta as (currentUserId: string, args: Record<string, string>) => RpcResult,
+  admin_resolver_falta: admin_resolver_falta as unknown as (currentUserId: string, args: Record<string, string>) => RpcResult,
+  admin_resolver_apelacion: admin_resolver_apelacion as unknown as (
+    currentUserId: string,
+    args: Record<string, string>,
+  ) => RpcResult,
 };
 
 // Despacho común para cualquier cliente mock (con cookies en la app, o fijo

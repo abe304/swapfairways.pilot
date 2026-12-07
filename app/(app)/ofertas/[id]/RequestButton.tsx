@@ -84,6 +84,13 @@ export function RequestButton({
         {pending ? "Enviando..." : `Solicitar unión (${formatCreditos(invitado)})`}
       </Button>
       {error ? <p className="mt-2 text-sm text-red-700">{error}</p> : null}
+      <p className="mt-2 text-xs text-swf-verde/60">
+        Al solicitar aceptas las{" "}
+        <a href="/reglas" className="underline">
+          reglas de las salidas
+        </a>
+        : llegar puntual, respetar el reglamento del club y cancelar con más de 24 horas.
+      </p>
     </div>
   );
 }

@@ -28,7 +28,8 @@ export type MockTable =
   | "agente_corridas"
   | "agente_acciones"
   | "ghin_jugadores"
-  | "ghin_corridas";
+  | "ghin_corridas"
+  | "faltas";
 
 export type MockAuthUser = { id: string; email: string; password: string };
 
@@ -264,6 +265,7 @@ function buildInitialStore(): Store {
     agente_acciones: [],
     ghin_jugadores: [],
     ghin_corridas: [],
+    faltas: [],
     credit_transactions: [
       {
         id: uid("tx"),
